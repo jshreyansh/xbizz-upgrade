@@ -2,7 +2,6 @@
 
 import { create } from "zustand";
 import { EXAMPLE_TEAM_VOICES, STOCK_VOICES, voiceLanguage, type Voice } from "@/features/content-library/voices-data";
-import { isSeededWorkspace } from "@/features/settings/demo-seed";
 
 interface VoicesState {
   voices: Voice[];
@@ -34,11 +33,13 @@ export const useVoicesStore = create<VoicesState>((set) => ({
   setArchived: (id, archived) =>
     set((state) => ({ voices: state.voices.map((v) => (v.id === id ? { ...v, archived } : v)) })),
   stash: {},
-  /* The seeded workspaces share the example team voices; any other starts with stock only. */
+  /* Every workspace, on every plan, starts with the example team voices and
+     the stock ones. (Free can use them but not clone its own: see
+     add-own-upgrade.tsx.) */
   switchWorkspace: (from, to) =>
     set((state) => {
       const stash = { ...state.stash, [from]: state.voices };
-      const voices = stash[to] ?? (isSeededWorkspace(to) ? [...EXAMPLE_TEAM_VOICES, ...STOCK_VOICES] : STOCK_VOICES);
+      const voices = stash[to] ?? [...EXAMPLE_TEAM_VOICES, ...STOCK_VOICES];
       delete stash[to];
       return { stash, voices };
     }),

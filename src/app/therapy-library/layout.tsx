@@ -6,7 +6,7 @@ import { LIBRARY_ACCESS } from "@/features/settings/view-as";
 
 export default function TherapyLibraryLayout({ children }: { children: ReactNode }) {
   return (
-    <PageGate anyOf={LIBRARY_ACCESS} pageTitle="Therapy Library" area="The Therapy Library" needs="library">
+    <PageGate anyOf={LIBRARY_ACCESS} pageTitle="Disease Library" area="The Disease Library" needs="library">
       {children}
     </PageGate>
   );

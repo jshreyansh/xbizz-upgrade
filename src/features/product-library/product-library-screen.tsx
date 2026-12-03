@@ -5,10 +5,12 @@ import { PageHeading } from "@/components/patterns/page-heading";
 import { PageTabs } from "@/components/patterns/page-tabs";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Search, Grid3x3, List, ShieldCheck, Eye, Star, Package } from "lucide-react";
+import { Search, Grid3x3, List, ShieldCheck, Eye, Star, Package, Plus } from "lucide-react";
+import { useCan } from "@/features/settings/view-as";
 import { ProductArtwork } from "@/features/product-library/product-artwork";
 import { useProductLibraryStore } from "@/features/product-library/product-library-store";
 import { CreateBrandModal } from "@/features/product-library/create-brand-modal";
+import { useCanAddToCatalogue } from "@/features/product-library/catalogue-adding";
 import { Segmented, SegmentedButton } from "@/components/patterns/segmented";
 import { DataList } from "@/components/patterns/data-list";
 import { LibraryTile, TileOpen } from "@/components/patterns/library-tile";
@@ -17,6 +19,8 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/patterns/empty-state";
 
 export function ProductLibraryScreen() {
+  const canAddToCatalogue = useCanAddToCatalogue();
+  const canManageProducts = useCan().can("products");
   const router = useRouter();
   const products = useProductLibraryStore((s) => s.products);
   const [query, setQuery] = useState("");
@@ -47,10 +51,11 @@ export function ProductLibraryScreen() {
     <div className="page-enter space-y-6">
       {/* Header */}
       <div>
-        <PageHeading title="Product Library" description="Every brand you own, with its photography, dossiers and approved claims in one place." />
-        {/* Create brand is hidden while brands are seeded rather than made
-            here. The modal and its wiring stay — this is the one line that
-            turns it back on. */}
+        <PageHeading
+          title="Product Library"
+          description="Every brand you own, with its photography, dossiers and approved claims in one place."
+          actions={canAddToCatalogue && canManageProducts ? <Button onClick={() => setCreateOpen(true)}><Plus className="size-4" />Create a Brand</Button> : undefined}
+        />
       </div>
 
       <CreateBrandModal open={createOpen} onClose={() => setCreateOpen(false)} />
@@ -117,15 +122,15 @@ export function ProductLibraryScreen() {
         ))}
       </div>
 
-      {/* Product grid. A new workspace has no products, so its first is made here. */}
+      {/* Product grid. Every workspace starts with the sample catalogue, so this is rarely empty. */}
       {products.length === 0 ? (
         <EmptyState
           size="md"
           iconTone="brand"
           icon={<Package className="size-5" />}
           title="No products yet"
-          hint="Add your first drug or device. Its dossiers and approved claims are what every studio writes from."
-          action={<Button onClick={() => setCreateOpen(true)}>Create a Brand</Button>}
+          hint={canAddToCatalogue ? "Add your first drug or device. Its dossiers and approved claims are what every studio writes from." : "Products appear here once your organisation has them. Their dossiers and approved claims are what every studio writes from."}
+          action={canAddToCatalogue ? <Button onClick={() => setCreateOpen(true)}>Create a Brand</Button> : undefined}
         />
       ) : view === "grid" ? (
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 18 }}>

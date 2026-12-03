@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useRouter } from "next/navigation";
+import { useCanAddToCatalogue } from "@/features/product-library/catalogue-adding";
 import { useEmailStore } from "@/features/workspace/email-store";
 import { EmailAboutFields } from "@/features/workspace/email-about-fields";
 import { EMAIL_AUDIENCES, EMAIL_PURPOSES, approvedPieces, emailSamplePrompts, suggestedPiece, type EmailAudience } from "@/features/workspace/email-options";
@@ -269,6 +270,7 @@ interface BrandDossierModalProps {
 }
 
 export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossierModalProps) {
+  const canAddToCatalogue = useCanAddToCatalogue();
   const router = useRouter();
   const assetType = useWorkspaceStore((s) => s.assetType);
   const setSourcePayload = useWorkspaceStore((s) => s.setSourcePayload);
@@ -423,7 +425,7 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
 
   /* Disease dossiers from the Therapy Library: picked like an area, but grounded in the dossier itself. */
   const libraryOptions = useMemo(
-    () => therapyDossiers.filter((d) => d.status === "ready").map((d) => ({ id: d.id, label: d.disease, desc: `Therapy Library dossier, v${d.version} · ${d.sources} sources` })),
+    () => therapyDossiers.filter((d) => d.status === "ready").map((d) => ({ id: d.id, label: d.disease, desc: `Disease Library dossier, v${d.version} · ${d.sources} sources` })),
     [therapyDossiers]
   );
   const allDiseases = useMemo(() => [...libraryOptions, ...INITIAL_DISEASE_OPTIONS, ...customDiseases], [libraryOptions, customDiseases]);
@@ -1213,7 +1215,7 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
                     <span className="text-body font-semibold text-brand-deep bg-tint px-2.5 py-0.5 rounded-chip border border-tint-line ml-2">
                       {sourceMode === "brand" || isAd
                         ? groundingLabel
-                        : `Therapy: ${selectedDiseaseIds.map((id) => allDiseases.find((d) => d.id === id)?.label).filter(Boolean).join(", ")}`}
+                        : `Disease: ${selectedDiseaseIds.map((id) => allDiseases.find((d) => d.id === id)?.label).filter(Boolean).join(", ")}`}
                     </span>
                   )}
                   {stage !== "grounding" && sourceMode === "brand" && groundingLabel && (
@@ -1242,7 +1244,7 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
                   <div className="grid grid-cols-2 gap-2" role="tablist" aria-label="What it is about">
                     {([
                       { id: "brand", icon: Package, title: "Products", body: "A drug or medical device" },
-                      { id: "disease", icon: Stethoscope, title: "Therapy", body: isAd ? "A disease, for help-seeking ads" : "A disease or therapy area, unbranded" },
+                      { id: "disease", icon: Stethoscope, title: "Disease", body: isAd ? "A disease, for help-seeking ads" : "A disease or therapy area, unbranded" },
                     ] as const).map((o) => {
                       const on = sourceMode === o.id;
                       return (
@@ -1274,7 +1276,7 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
                       : sourceMode === "disease"
                         ? isAd
                           ? "About the condition itself, for help-seeking ads. No product is named."
-                          : "Grounded in a disease dossier from your Therapy Library, a disease, or a whole therapy area. No product is named."
+                          : "Grounded in a disease dossier from your Disease Library, any other disease, or a whole therapy area. No product is named."
                         : "A drug or device from your Product Library, so every claim traces back to its verified dossier."}
                   </p>
 
@@ -1294,7 +1296,7 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
                             <div className="text-body font-bold text-ink">{adSubjectName}</div>
                             <div className="truncate text-label text-ink-3">
                               {therapyDossiers.find((d) => d.diseaseId === selectedDisease.id && d.status === "ready")
-                                ? <>{selectedDisease.group} · Therapy Library dossier, v{therapyDossiers.find((d) => d.diseaseId === selectedDisease.id)?.version}</>
+                                ? <>{selectedDisease.group} · Disease Library dossier, v{therapyDossiers.find((d) => d.diseaseId === selectedDisease.id)?.version}</>
                                 : <>{selectedDisease.group} · From the CDC&apos;s Health Topics A–Z</>}
                             </div>
                           </div>
@@ -1325,7 +1327,7 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
                                   onSelect={() => setSelectedDiseaseId(d.diseaseId)}
                                   thumb={<span className="grid size-10 shrink-0 place-items-center rounded-chip bg-tint text-brand"><Stethoscope className="size-4.5" /></span>}
                                   title={d.disease}
-                                  detail={`Therapy Library · v${d.version} · ${d.sources} sources`}
+                                  detail={`Disease Library · v${d.version} · ${d.sources} sources`}
                                   chip={<PickChip tone="ok">Dossier ready</PickChip>}
                                 />
                               ))}
@@ -1363,7 +1365,7 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
                                         thumb={<span className="grid size-10 shrink-0 place-items-center rounded-chip bg-subtle text-ink-3"><Stethoscope className="size-4.5" /></span>}
                                         title={d.label}
                                         detail={d.group}
-                                        chip={libraryDiseases.some((x) => x.diseaseId === d.id) ? <PickChip tone="ok">In Therapy Library</PickChip> : undefined}
+                                        chip={libraryDiseases.some((x) => x.diseaseId === d.id) ? <PickChip tone="ok">In Disease Library</PickChip> : undefined}
                                       />
                                     ))}
                               {(adSubjectKind === "device"
@@ -1476,10 +1478,10 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
                                verified, and that is not a step to bury inside
                                starting a project. */
                             <PickEmpty title={brandSearch.trim() ? <>No verified product matching &quot;{brandSearch}&quot;</> : <>No verified products yet</>}>
-                              Only products with a verified dossier can ground an asset. Add or verify one in the
-                              Product Library, and it will appear here.
-                              {/* The way out for a new account: it has no products yet. */}
-                              {!brandSearch.trim() && (
+                              Only products with a verified dossier can ground an asset.
+                              {canAddToCatalogue && " Add or verify one in the Product Library, and it will appear here."}
+                              {/* The way out for an account with no products. Off while adding products is switched off. */}
+                              {canAddToCatalogue && !brandSearch.trim() && (
                                 <div className="mt-3">
                                   <Button size="sm" onClick={() => { onClose(); router.push("/product-library"); }}>
                                     Go to Product Library
@@ -1541,7 +1543,7 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
 
                       {filteredDiseases.some((d) => libraryOptions.some((o) => o.id === d.id)) && (
                         <div className="space-y-1.5">
-                          <span className="block text-label font-bold text-ink-3">From Your Therapy Library</span>
+                          <span className="block text-label font-bold text-ink-3">From Your Disease Library</span>
                           <ChipMultiSelect
                             size="md"
                             rowClassName="p-1"

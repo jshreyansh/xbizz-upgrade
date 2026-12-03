@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { LogoMark } from "@/components/ui/logo-mark";
 import type { Character } from "@/features/content-library/characters-data";
+import { ADD_OWN_UPGRADE_NOTE } from "@/features/billing/add-own-upgrade";
 
 type Outcome = "replace" | "fork";
 
@@ -23,11 +24,14 @@ export function CharacterRefineModal({
   onCancel,
   onReplace,
   onFork,
+  onForkLocked,
 }: {
   character: Character;
   onCancel: () => void;
   onReplace: (instruction: string) => void;
   onFork: (instruction: string, newName: string) => void;
+  /** Set when the plan can't add characters (Free): "New Character" asks to upgrade instead. */
+  onForkLocked?: () => void;
 }) {
   const [instruction, setInstruction] = useState("");
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -131,7 +135,7 @@ export function CharacterRefineModal({
                     <button
                       key={option.id}
                       type="button"
-                      onClick={() => setOutcome(option.id)}
+                      onClick={() => (option.id === "fork" && onForkLocked ? onForkLocked() : setOutcome(option.id))}
                       aria-pressed={active}
                       className={cn(
                         "flex cursor-pointer items-start gap-2.5 rounded-control border p-3 text-left transition",
@@ -152,7 +156,7 @@ export function CharacterRefineModal({
                       <span className="min-w-0">
                         <span className="block text-body font-extrabold text-ink">{option.title}</span>
                         <span className="block text-caption leading-snug text-ink-3">
-                          {option.detail}
+                          {option.id === "fork" && onForkLocked ? ADD_OWN_UPGRADE_NOTE : option.detail}
                         </span>
                       </span>
                     </button>

@@ -1,26 +1,29 @@
 "use client";
 
-import { Suspense } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { Suspense, useEffect } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/features/workspace/app-shell";
-import { TherapyAreaScreen } from "@/features/therapy-library/therapy-area-screen";
 import { TherapyDiseaseScreen } from "@/features/therapy-library/therapy-disease-screen";
 import { useTherapyLibraryStore } from "@/features/therapy-library/therapy-library-store";
-import { diseaseArea } from "@/features/workspace/ad-options";
 
-/* A disease opens inside its area's route (?disease=), so one made this session needs no page of its own in the static build. */
-function AreaOrDisease() {
+/*
+ * A disease opens inside its therapy area's route (?disease=), so one made
+ * this session needs no page of its own in the static build. The Disease
+ * Library has no therapy-area pages, so the route alone goes back to the list.
+ */
+function Disease() {
   const { id } = useParams<{ id: string }>();
   const params = useSearchParams();
+  const router = useRouter();
   const diseaseId = params.get("disease");
   const disease = useTherapyLibraryStore((s) => s.dossiers.find((d) => d.id === diseaseId));
+  useEffect(() => {
+    if (!diseaseId) router.replace("/therapy-library");
+  }, [diseaseId, router]);
+  if (!diseaseId) return null;
   return (
-    <AppShell pageTitle={disease?.disease ?? diseaseArea(id)?.name ?? "Therapy Library"}>
-      {diseaseId ? (
-        <TherapyDiseaseScreen key={diseaseId} areaId={id} dossierId={diseaseId} />
-      ) : (
-        <TherapyAreaScreen key={params.get("tab") ?? "area"} areaId={id} initialTab={params.get("tab") ?? undefined} />
-      )}
+    <AppShell pageTitle={disease?.disease ?? "Disease Library"}>
+      <TherapyDiseaseScreen key={diseaseId} areaId={id} dossierId={diseaseId} initialTab={params.get("tab") ?? undefined} />
     </AppShell>
   );
 }
@@ -28,7 +31,7 @@ function AreaOrDisease() {
 export default function TherapyAreaClient() {
   return (
     <Suspense>
-      <AreaOrDisease />
+      <Disease />
     </Suspense>
   );
 }

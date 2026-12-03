@@ -11,6 +11,7 @@ import { ChoiceGroup, DecisionRow } from "@/features/workspace/plan-decisions";
 import { voiceLanguage, type Voice } from "@/features/content-library/voices-data";
 import { playVoicePreview, stopVoicePreview, useVoicesStore } from "@/features/content-library/voices-store";
 import { VoiceCloneModal } from "@/features/content-library/voice-clone-modal";
+import { ADD_OWN_UPGRADE_NOTE, AddOwnUpgradePrompt, useCanAddOwnCharactersAndVoices } from "@/features/billing/add-own-upgrade";
 
 /**
  * Character, voice and sound: who appears, who narrates and what plays under it.
@@ -372,6 +373,9 @@ export function VoiceLibrary({
   const addVoice = useVoicesStore((s) => s.add);
   const [playing, setPlaying] = useState<string | null>(null);
   const [cloning, setCloning] = useState(false);
+  /* Free picks from the library; cloning from here asks to upgrade first. */
+  const canAddOwn = useCanAddOwnCharactersAndVoices();
+  const [upgrading, setUpgrading] = useState(false);
   const team = voices.filter((v) => v.source === "team" && !v.archived);
   const stock = voices.filter((v) => v.source === "swishx");
 
@@ -426,7 +430,7 @@ export function VoiceLibrary({
         <div className="max-h-[480px] space-y-4 overflow-y-auto p-4 sm:p-6">
           <button
             type="button"
-            onClick={() => setCloning(true)}
+            onClick={() => (canAddOwn ? setCloning(true) : setUpgrading(true))}
             className="flex w-full cursor-pointer items-center gap-3 rounded-control border border-dashed border-brand/40 bg-tint p-3 text-left transition hover:border-brand"
           >
             <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-white">
@@ -434,7 +438,7 @@ export function VoiceLibrary({
             </span>
             <span className="min-w-0">
               <span className="block text-body-lg font-bold text-brand-deep">Clone a New Voice</span>
-              <span className="block text-body text-ink-3">Record with a teleprompter or upload a clip. Saved to Voices and used here.</span>
+              <span className="block text-body text-ink-3">{canAddOwn ? "Record with a teleprompter or upload a clip. Saved to Voices and used here." : ADD_OWN_UPGRADE_NOTE}</span>
             </span>
           </button>
           {team.length > 0 && (
@@ -451,6 +455,9 @@ export function VoiceLibrary({
         <LibraryModalGoTo label="Go to Voice Library" onClick={onGoToLibrary} />
       </div>
     </div>
+    {upgrading && (
+      <AddOwnUpgradePrompt title="Upgrade to Clone a Voice" onClose={() => setUpgrading(false)} onUpgraded={() => setCloning(true)} />
+    )}
     {cloning && (
       <VoiceCloneModal
         saveLabel="Save and Use"

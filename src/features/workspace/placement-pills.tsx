@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Info, Plus } from "lucide-react";
+import { Check, ChevronDown, Info, Lock, Plus } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Portal } from "@/components/ui/portal";
 import type { Audience } from "@/types/content";
@@ -30,12 +30,15 @@ export function PlacementPills({
   onToggle,
   formats = {},
   onToggleFormat,
+  lockedNote,
 }: {
   audience: Audience;
   selected: AdPlacement[];
   onToggle: (id: AdPlacement) => void;
   formats?: AdFormatChoice;
   onToggleFormat: (id: AdPlacement, format: AdFormat) => void;
+  /** Why an unchosen placement can't be added (the balance can't pay for it), or null. */
+  lockedNote?: (id: AdPlacement) => string | null;
 }) {
   const banners = useWorkspaceStore((s) => s.adBanners);
   const [menu, setMenu] = useState<{ id: AdPlacement; left: number; top: number } | null>(null);
@@ -61,6 +64,7 @@ export function PlacementPills({
               {rows.map((placement) => {
                 const on = selected.includes(placement.id);
                 const only = on && selected.length === 1;
+                const locked = !on ? lockedNote?.(placement.id) ?? null : null;
                 const chosen = formatsOf(placement.id, formats);
                 const several = on && placement.makes.length > 1;
                 const caption = placementCaption(placement.id, audience, on, formats, banners);
@@ -69,18 +73,18 @@ export function PlacementPills({
                     key={placement.id}
                     className={cn(
                       "inline-flex h-8 items-center overflow-hidden rounded-full border text-label font-bold transition-colors",
-                      on ? "border-brand bg-tint text-ink" : "border-hair-2 bg-card text-ink-2 hover:border-hair-3"
+                      on ? "border-brand bg-tint text-ink" : locked ? "border-hair-2 bg-canvas text-ink-4" : "border-hair-2 bg-card text-ink-2 hover:border-hair-3"
                     )}
                   >
                     <button
                       type="button"
                       aria-pressed={on}
-                      disabled={only}
-                      title={only ? "The campaign needs at least one placement" : caption}
+                      disabled={only || !!locked}
+                      title={only ? "The campaign needs at least one placement" : locked ?? caption}
                       onClick={() => onToggle(placement.id)}
                       className={cn("focus-ring flex h-full cursor-pointer items-center gap-1.5 pl-2.5 disabled:cursor-default", several ? "pr-1.5" : "pr-3")}
                     >
-                      {on ? <Check className="size-3.5 stroke-[3] text-brand" /> : <Plus className="size-3.5 text-ink-4" />}
+                      {on ? <Check className="size-3.5 stroke-[3] text-brand" /> : locked ? <Lock className="size-3 text-ink-4" /> : <Plus className="size-3.5 text-ink-4" />}
                       {placement.label}
                       {/* What a chosen placement makes, at a glance: one icon per format. */}
                       {on && (

@@ -3,9 +3,9 @@ import type { BrandKit } from "@/features/settings/settings-types";
 import { PERSONA } from "@/features/workspace/mock-personas";
 
 /**
- * The Therapy Library: unbranded, disease-level grounding, the way the
- * Product Library is for brands. A therapy area holds one dossier per
- * disease, either uploaded or made by SwishX from cited sources. Once it is
+ * The Disease Library: unbranded, disease-level grounding, the way the
+ * Product Library is for brands. It holds one dossier per disease (the
+ * therapy area is a label on it), either uploaded or made by SwishX from cited sources. Once it is
  * in, it is read-only: changing it means a new version, and the old one is kept.
  */
 
@@ -63,7 +63,7 @@ export const THERAPY_SECTIONS = [
 const today = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const by = PERSONA.name;
 
-/* Sample library for the seeded workspace (mock data, no real dossier content). */
+/* Sample library every workspace starts with (mock data, no real dossier content). */
 const SEED: TherapyDossier[] = [
   {
     id: "td-lung-cancer", areaId: "oncology", diseaseId: "disease-lung-cancer", disease: "Lung Cancer",
@@ -82,11 +82,17 @@ const SEED: TherapyDossier[] = [
   },
 ];
 
+/* Sample images, one set per sample disease (illustration stand-ins, no files). */
 const SEED_IMAGES: Record<string, TherapyImage[]> = {
   oncology: [
-    { id: "ti-onc-1", name: "awareness-hero.jpg", gradient: "linear-gradient(135deg,#f6d5e1,#c9a7f0)", note: "Campaign hero" },
-    { id: "ti-onc-2", name: "patient-portrait.jpg", gradient: "linear-gradient(135deg,#ffe3c4,#f3a683)", note: "Patient, consented" },
-    { id: "ti-onc-3", name: "lung-screening.jpg", gradient: "linear-gradient(135deg,#d6e9ff,#8fb8f0)", note: "Screening campaign", dossierId: "td-lung-cancer" },
+    { id: "ti-lung-1", name: "lung-screening.jpg", gradient: "linear-gradient(135deg,#d6e9ff,#8fb8f0)", note: "Screening campaign", dossierId: "td-lung-cancer" },
+    { id: "ti-lung-2", name: "awareness-hero.jpg", gradient: "linear-gradient(135deg,#f6d5e1,#c9a7f0)", note: "Campaign hero", dossierId: "td-lung-cancer" },
+    { id: "ti-breast-1", name: "patient-portrait.jpg", gradient: "linear-gradient(135deg,#ffe3c4,#f3a683)", note: "Patient, consented", dossierId: "td-breast-cancer" },
+    { id: "ti-breast-2", name: "self-check-illustration.png", gradient: "linear-gradient(135deg,#fde2ef,#f29ac0)", note: "Self-check how-to", dossierId: "td-breast-cancer" },
+  ],
+  cardiology: [
+    { id: "ti-hf-1", name: "walking-group.jpg", gradient: "linear-gradient(135deg,#ffe0e0,#f08f8f)", note: "Lifestyle, consented", dossierId: "td-heart-failure" },
+    { id: "ti-hf-2", name: "symptom-checklist.png", gradient: "linear-gradient(135deg,#e3f2ea,#8fcfae)", note: "Symptoms illustration", dossierId: "td-heart-failure" },
   ],
 };
 
@@ -151,12 +157,15 @@ export const useTherapyLibraryStore = create<TherapyLibraryState>((set, get) => 
       return { kits };
     }),
   stash: {},
+  /* Every new account and new workspace gets the sample diseases and their
+     sample images (decided 2026-12-03): adding a disease is not offered.
+     Brand kits are the workspace's own, so those start empty. */
   switchWorkspace: (from, to) =>
     set((s) => {
       const stash = { ...s.stash, [from]: { dossiers: s.dossiers, images: s.images, kits: s.kits } };
-      const next = stash[to] ?? { dossiers: [], images: {}, kits: {} };
+      const next = stash[to] ?? { dossiers: SEED, images: SEED_IMAGES, kits: {} };
       delete stash[to];
       return { stash, ...next };
     }),
-  ensureWorkspace: (id) => set((s) => (s.stash[id] ? s : { stash: { ...s.stash, [id]: { dossiers: [], images: {}, kits: {} } } })),
+  ensureWorkspace: (id) => set((s) => (s.stash[id] ? s : { stash: { ...s.stash, [id]: { dossiers: SEED, images: SEED_IMAGES, kits: {} } } })),
 }));

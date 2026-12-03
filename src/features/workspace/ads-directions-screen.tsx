@@ -33,6 +33,7 @@ import { SaveOrDiscardDialog } from "@/components/patterns/save-or-discard-dialo
 import { Toast, useToast } from "@/components/patterns/toast";
 import { AudienceIcon } from "@/components/ui/select-icons";
 import { cn } from "@/lib/cn";
+import { CreditShortfall, shortfallLabel } from "@/features/billing/credit-gate";
 import type { Audience } from "@/types/content";
 import { ProjectMenu, ProjectTitle } from "@/features/workspace/project-title";
 import { useAdSubject } from "@/features/workspace/ad-subject";
@@ -104,6 +105,7 @@ import {
   leadMessages,
   type AdKind,
   type AdType,
+  type AdPlacement,
 } from "@/features/workspace/ad-options";
 
 /**
@@ -240,11 +242,21 @@ export function AdsDirectionsScreen() {
   /* What the campaign makes. Unticked ads aren't written, made, charged or sent to MLR. */
   const adFormats = useWorkspaceStore((st) => st.adFormats);
   const adBanners = useWorkspaceStore((st) => st.adBanners);
-  const outputs = buildAdOutputs(adPlacements, adType, adFormats, adBanners);
+  /* Placements set the cost, so none is picked until the person picks (or takes
+     the suggested set, or a media plan). See credit-gate.tsx. */
+  const [placementsPicked, setPlacementsPicked] = useState(false);
+  const chosenPlacements = placementsPicked ? adPlacements : [];
+  const outputs = buildAdOutputs(chosenPlacements, adType, adFormats, adBanners);
   /* Every output is made: an ad comes out by turning its format off. */
   const kept = outputs;
   const credits = kept.reduce((sum, o) => sum + o.credits, 0);
   const creditBalance = useSettingsStore((st) => st.creditBalance);
+  const overBudget = credits > creditBalance;
+  /* A placement is locked when adding it would pass the balance. */
+  const placementLockedNote = (id: AdPlacement) => {
+    const withIt = buildAdOutputs([...chosenPlacements, id], adType, adFormats, adBanners).reduce((sum, o) => sum + o.credits, 0);
+    return shortfallLabel(withIt, creditBalance);
+  };
   const [editingDecision, setEditingDecision] = useState<string | null>(null);
   /* The media agency's plan, when there is one: it names the placements, so reading it beats picking them. */
   const [mediaPlanName, setMediaPlanName] = useState("");
@@ -277,7 +289,7 @@ export function AdsDirectionsScreen() {
     sources: !hasSources,
     message: extraction === "ready" && noClaims,
     audience: reminderBlocked,
-    ads: kept.length === 0,
+    ads: kept.length === 0 || overBudget,
     voice: needsPresenter,
     visuals: false,
     references: false,
@@ -301,10 +313,14 @@ export function AdsDirectionsScreen() {
         ? { title: `No approved claims for ${brandName}`, detail: "Add claims in the Claims Library, or make them help-seeking ads." }
         : reminderBlocked
           ? { title: "Reminder ads aren't allowed", detail: `${brandName} has a boxed warning. Choose Product Claim or Help-Seeking Ads.` }
+          : !placementsPicked
+            ? { title: "Pick where it runs", detail: "Placements set what the campaign makes and costs. Choose them in Where It Runs and What It Makes, or use the suggested set." }
           : kept.length === 0
             ? { title: "No ads to make", detail: "Tick at least one ad in Where It Runs and What It Makes." }
+          : overBudget
+            ? { title: "Not enough credits for these ads", detail: `They need ${credits.toLocaleString()} credits and you have ${creditBalance.toLocaleString()}. See Where It Runs and What It Makes.` }
             : adType !== "unbranded" && brandMarkMissing
-              ? { title: "Add your logo to continue", detail: "Branded content carries a logo, and your brand kit has none yet. Add one in Brand Mark." }
+              ? { title: "Add your logo to continue", detail: "Branded content carries a logo, and its brand kit has none yet. Add one in Brand Kit and Logo." }
             : needsPresenter
               ? { title: "Choose a presenter", detail: "The video ads are presenter-led. Pick who speaks to camera in Character, Voice and Sound." }
               : null;
@@ -858,7 +874,7 @@ export function AdsDirectionsScreen() {
                 <PlanSectionShell
                   icon={ListChecks}
                   title="Where It Runs and What It Makes"
-                  summary={`${adPlacements.length} placements · ${kept.length} ads · ${credits.toLocaleString()} credits`}
+                  summary={placementsPicked ? `${adPlacements.length} placements · ${kept.length} ads · ${credits.toLocaleString()} credits` : "Pick where it runs"}
                   state={planState(needsYou.ads)}
                   source={mediaPlanName ? "from your media plan" : "suggested"}
                   open={openSection === "ads"}
@@ -874,16 +890,20 @@ export function AdsDirectionsScreen() {
                       </div>
                     ) : (
                       <p className="text-body leading-snug text-ink-2">
-                        Suggested for {SUGGESTED_FOR[adKind]}, reaching {who === "HCP" ? "HCPs" : "patients"}. Click a placement to add or remove it, or its arrow to change formats. What&apos;s off isn&apos;t made, charged or sent to MLR.
+                        {placementsPicked ? "Suggested" : "Pick where it runs, or use the set suggested"} for {SUGGESTED_FOR[adKind]}, reaching {who === "HCP" ? "HCPs" : "patients"}. Click a placement to add or remove it, or its arrow to change formats. What&apos;s off isn&apos;t made, charged or sent to MLR.
                       </p>
                     )}
                     {/* Every placement this audience can run on, chosen and not,
                         right here rather than behind a pop-up. */}
                     <PlacementPills
                       audience={who}
-                      selected={adPlacements}
+                      selected={chosenPlacements}
+                      lockedNote={placementLockedNote}
                       onToggle={(id) => {
-                        if (adPlacements.includes(id)) {
+                        if (!placementsPicked) {
+                          setPlacementsPicked(true);
+                          setAdPlacements([id]);
+                        } else if (adPlacements.includes(id)) {
                           if (adPlacements.length > 1) setAdPlacements(adPlacements.filter((p) => p !== id));
                         } else {
                           setAdPlacements([...adPlacements, id]);
@@ -896,8 +916,11 @@ export function AdsDirectionsScreen() {
                         if (next.length) useWorkspaceStore.getState().setAdFormats({ ...adFormats, [id]: next });
                       }}
                     />
-                    <BannerSet placements={adPlacements.filter((id) => formatsOf(id, adFormats).includes("banner"))} />
+                    <BannerSet placements={chosenPlacements.filter((id) => formatsOf(id, adFormats).includes("banner"))} />
                     <div className="flex flex-wrap items-center gap-2">
+                      {!placementsPicked && (
+                        <Button size="sm" onClick={() => setPlacementsPicked(true)}>Use Suggested Placements</Button>
+                      )}
                       <Button size="sm" variant="secondary" onClick={() => mediaPlanInputRef.current?.click()} className="gap-1.5">
                         <Upload className="size-3.5" />
                         {mediaPlanName ? "Replace Media Plan" : "Upload Media Plan"}
@@ -912,6 +935,7 @@ export function AdsDirectionsScreen() {
                           if (!file) return;
                           /* Prototype: any file reads as the plan this kind of launch usually carries. */
                           setMediaPlanName(file.name);
+                          setPlacementsPicked(true);
                           setAdPlacements(placementsFromMediaPlan(who));
                           useWorkspaceStore.getState().setAdFormats({});
                           e.target.value = "";
@@ -927,13 +951,13 @@ export function AdsDirectionsScreen() {
                       const carousels = count(["carousel"]);
                       const documents = count(["document"]);
                       const searches = count(["text"]);
-                      const over = credits > creditBalance;
+                      const over = overBudget;
                       return (
                         <div className="rounded-panel border border-white/10 bg-[#121614] p-4 text-white shadow-md">
                           <div className="flex flex-col justify-between gap-2 border-b border-white/10 pb-2.5 sm:flex-row sm:items-center">
                             <div>
                               <div className="text-label font-extrabold uppercase tracking-wider text-white/60">Project Budget</div>
-                              <div className="text-subhead font-[850] text-white">⚡ {credits.toLocaleString()} credits</div>
+                              <div className="text-subhead font-[850] text-white">{placementsPicked ? <>⚡ {credits.toLocaleString()} credits</> : "Pick where it runs"}</div>
                             </div>
                             <div className="text-label text-white/70">
                               <span>Team Balance: </span>
@@ -943,23 +967,20 @@ export function AdsDirectionsScreen() {
                           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-label text-white/75">
                             <span>
                               Ads: <strong className="font-semibold text-white">{kept.length}</strong>
-                              {" "}({[videos && `${videos} video`, stills && `${stills} image`, carousels && `${carousels} carousel`, documents && `${documents} document`, searches && `${searches} search`].filter(Boolean).join(", ")})
+                              {kept.length > 0 && <>{" "}({[videos && `${videos} video`, stills && `${stills} image`, carousels && `${carousels} carousel`, documents && `${documents} document`, searches && `${searches} search`].filter(Boolean).join(", ")})</>}
                             </span>
                             <span>
-                              Placements: <strong className="font-semibold text-white">{adPlacements.length}</strong>
+                              Placements: <strong className="font-semibold text-white">{chosenPlacements.length}</strong>
                             </span>
-                            <span>
+                            <span className={cn(kept.length === 0 && "hidden")}>
                               Estimated Making Time: <strong className="font-semibold text-white">~{videos ? "8–10" : "2–3"} min</strong>
                             </span>
                           </div>
-                          {over && (
-                            <p className="mt-2.5 text-label text-warn-on-dark">
-                              That&apos;s more than the workspace has. Untick some ads, or ask an admin to top up in Billing.
-                            </p>
-                          )}
                         </div>
                       );
                     })()}
+                    {/* Over the balance: what's short, and how to fix it. */}
+                    {placementsPicked && <CreditShortfall cost={credits} what="these ads" />}
                   </div>
                   <PlanSectionContinue onClick={() => advanceFrom("ads")} />
                 </PlanSectionShell>
@@ -1129,7 +1150,7 @@ export function AdsDirectionsScreen() {
                 {/* 7. Brand mark — the same section as the video plan. */}
                 <PlanSectionShell
                   icon={Stamp}
-                  title="Brand Mark"
+                  title="Brand Kit and Logo"
                   summary={
                     adType === "unbranded"
                       ? "No logo. Help-seeking ads carry no brand mark"

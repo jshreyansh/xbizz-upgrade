@@ -1,5 +1,6 @@
 "use client";
 
+import { useCanAddToCatalogue } from "@/features/product-library/catalogue-adding";
 import { PageHeading } from "@/components/patterns/page-heading";
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -76,6 +77,7 @@ function StatTile({
 }
 
 export function ClaimsLibraryScreen() {
+  const canAddToCatalogue = useCanAddToCatalogue();
   const router = useRouter();
   const products = useProductLibraryStore((s) => s.products);
   const [query, setQuery] = useState("");
@@ -214,8 +216,8 @@ export function ClaimsLibraryScreen() {
       {products.length === 0 ? (
         <LibraryEmpty
           title="No brands yet"
-          description="Claims are cited from a brand's dossiers, so there's nothing to show until you create your first brand."
-          actionLabel="Create a Brand"
+          description={canAddToCatalogue ? "Claims are cited from a brand's dossiers, so there's nothing to show until you create your first brand." : "Claims are cited from a brand's dossiers, so there's nothing to show until your organisation has a brand."}
+          actionLabel={canAddToCatalogue ? "Create a Brand" : undefined}
           onAction={() => router.push("/product-library")}
         />
       ) : allClaims.length === 0 ? (

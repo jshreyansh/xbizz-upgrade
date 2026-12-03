@@ -125,7 +125,7 @@ const ASSET_GROUPS: NavGroup[] = [
         ],
       },
       { label: "Product Library", shortLabel: "Products", icon: "package", href: "/product-library", requires: [...LIBRARY_ACCESS] },
-      { label: "Therapy Library", shortLabel: "Therapy", icon: "therapy", href: "/therapy-library", requires: [...LIBRARY_ACCESS] },
+      { label: "Disease Library", shortLabel: "Diseases", icon: "therapy", href: "/therapy-library", requires: [...LIBRARY_ACCESS] },
       { label: "Claims Library", shortLabel: "Claims", icon: "claims", href: "/claims-library", requires: [...LIBRARY_ACCESS] },
     ],
   },

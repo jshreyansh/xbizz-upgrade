@@ -1,6 +1,6 @@
 "use client";
 
-import { AREAS, floorOf, levelOf, type AreaId, type LevelId, type PermissionId } from "@/features/settings/settings-types";
+import { AREAS, TEAM_ONLY_AREAS, floorOf, levelOf, type AreaId, type LevelId, type PermissionId } from "@/features/settings/settings-types";
 import { useState, type ReactNode } from "react";
 import { ActionBar } from "@/components/patterns/action-bar";
 import { Check } from "lucide-react";
@@ -9,6 +9,7 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { cn } from "@/lib/cn";
+import { useIsTeamPlan } from "@/features/settings/settings-store";
 
 /**
  * The furniture every settings section repeats: a titled card, a label/control
@@ -234,6 +235,7 @@ export function AccessGrid({
   lockAdmin?: string;
 }) {
   const admin = perms.includes("admin");
+  const areas = useVisibleAreas();
   return (
     <div className="divide-y divide-hair rounded-panel border border-hair bg-card">
       {/* With Workspace admin on, every row is Manage: say it once, not on every row. */}
@@ -246,7 +248,7 @@ export function AccessGrid({
           </Text>
         </div>
       )}
-      {AREAS.map((area) => {
+      {areas.map((area) => {
         const current = levelOf(perms, area.id);
         const floor = floorOf(perms, area.id);
         const floorIdx = area.levels.findIndex((l) => l.id === floor.level.id);
@@ -285,12 +287,19 @@ export function AccessGrid({
   );
 }
 
+/** Every access area, less MLR Review and Approval Chains on individual plans. */
+function useVisibleAreas() {
+  const team = useIsTeamPlan();
+  return team ? AREAS : AREAS.filter((a) => !TEAM_ONLY_AREAS.includes(a.id));
+}
+
 /**
  * A role's access, read rather than set: what someone gets by being given
  * that role. Used where people are assigned a role, not where roles are made.
  */
 export function AccessSummary({ perms }: { perms: readonly PermissionId[] }) {
   const admin = perms.includes("admin");
+  const areas = useVisibleAreas();
   return (
     <div className="divide-y divide-hair rounded-panel border border-hair bg-card">
       {admin && (
@@ -298,7 +307,7 @@ export function AccessSummary({ perms }: { perms: readonly PermissionId[] }) {
           <Text size="caption" tone="brand-deep" weight="semibold">Workspace admin: every area is at its highest level.</Text>
         </div>
       )}
-      {AREAS.map((area) => {
+      {areas.map((area) => {
         const current = levelOf(perms, area.id);
         const none = current.id === "none" || current.id === "off";
         return (

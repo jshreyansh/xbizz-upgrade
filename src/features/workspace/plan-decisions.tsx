@@ -7,6 +7,10 @@ import { cn } from "@/lib/cn";
 import { LOGO_CORNERS } from "@/features/workspace/logo-watermark";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { useSettingsStore } from "@/features/settings/settings-store";
+import { productPath } from "@/features/product-library/product-path";
+import { useBrandName } from "@/features/workspace/brand-catalogue";
+import { CreditShortfall, LockedCostNote } from "@/features/billing/credit-gate";
+import { useProductLibraryStore } from "@/features/product-library/product-library-store";
 import { useRouter } from "next/navigation";
 import { INITIAL_HCP_SPECIALITIES } from "@/features/workspace/brand-modal-data";
 import type { Audience } from "@/types/content";
@@ -226,16 +230,25 @@ export function CountChoices({
   max,
   onChange,
   costPerUnit,
+  balance,
 }: {
   label: string;
-  value: number;
+  /** null until the person picks: the count sets the cost, so it isn't defaulted. */
+  value: number | null;
   min?: number;
   max: number;
   onChange: (value: number) => void;
   /** Credits each one costs, so the total is in view as you step. */
   costPerUnit?: number;
+  /** The credit balance: counts it can't pay for are locked (see credit-gate.tsx). */
+  balance?: number;
 }) {
-  const step = (by: number) => onChange(Math.min(max, Math.max(min, value + by)));
+  const affordable = (n: number) => costPerUnit === undefined || balance === undefined || n * costPerUnit <= balance;
+  const step = (by: number) => {
+    const next = value === null ? min : Math.min(max, Math.max(min, value + by));
+    if (affordable(next)) onChange(next);
+  };
+  const nextLocked = value !== null && value < max && !affordable(value + 1);
   const stepButton =
     "focus-ring grid size-10 cursor-pointer place-items-center text-ink-2 transition hover:bg-subtle hover:text-brand disabled:cursor-not-allowed disabled:text-ink-4 disabled:hover:bg-transparent";
   return (
@@ -246,7 +259,7 @@ export function CountChoices({
           <button
             type="button"
             onClick={() => step(-1)}
-            disabled={value <= min}
+            disabled={value === null || value <= min}
             aria-label="One fewer"
             className={stepButton}
           >
@@ -256,12 +269,12 @@ export function CountChoices({
             aria-live="polite"
             className="grid h-10 min-w-12 place-items-center border-x border-hair-2 px-2 text-subhead font-bold tabular-nums text-ink"
           >
-            {value}
+            {value ?? "–"}
           </span>
           <button
             type="button"
             onClick={() => step(1)}
-            disabled={value >= max}
+            disabled={(value ?? 0) >= max || !affordable(value === null ? min : value + 1)}
             aria-label="One more"
             className={stepButton}
           >
@@ -269,7 +282,13 @@ export function CountChoices({
           </button>
         </div>
         <span className="min-w-0 text-body text-ink-2">
-          <span className="font-semibold text-ink">{pageCountLabel(value)}</span> · {pageCountHint(value)}
+          {value === null ? (
+            <span className="font-semibold text-ink">Pick how many pages</span>
+          ) : (
+            <>
+              <span className="font-semibold text-ink">{pageCountLabel(value)}</span> · {pageCountHint(value)}
+            </>
+          )}
         </span>
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-label tabular-nums text-ink-3">
@@ -278,10 +297,18 @@ export function CountChoices({
         </span>
         {costPerUnit !== undefined && (
           <span>
-            {costPerUnit} credits a page · {(value * costPerUnit).toLocaleString()} total
+            {costPerUnit} credits a page{value !== null && <> · {(value * costPerUnit).toLocaleString()} total</>}
           </span>
         )}
       </div>
+      {/* Another page would pass the balance: say so where the + stopped. */}
+      {nextLocked && costPerUnit !== undefined && balance !== undefined && (
+        <LockedCostNote className="mt-1.5" cost={((value ?? 0) + 1) * costPerUnit} balance={balance} />
+      )}
+      {/* Not even the smallest count fits: what's short, and how to fix it. */}
+      {costPerUnit !== undefined && !affordable(min) && (
+        <CreditShortfall className="mt-2.5" cost={min * costPerUnit} what={pageCountLabel(min).toLowerCase()} />
+      )}
     </div>
   );
 }
@@ -363,6 +390,11 @@ function useKitMarkName(): string {
   return `${useSettingsStore((s) => s.orgName)} · primary mark`;
 }
 
+/** Adds ?tab= to a product path, which may already carry ?product=. */
+function withTab(path: string, tab: string): string {
+  return `${path}${path.includes("?") ? "&" : "?"}tab=${tab}`;
+}
+
 const ASSET_NOUN = { scene: "video", page: "document", ad: "ad", email: "email" } as const;
 
 export function BrandMarkContent({ unit }: { unit: "scene" | "page" | "ad" | "email" }) {
@@ -377,6 +409,15 @@ export function BrandMarkContent({ unit }: { unit: "scene" | "page" | "ad" | "em
   const kitMarkName = useKitMarkName();
   const router = useRouter();
   const orgName = useSettingsStore((s) => s.orgName);
+  /* A drug project takes its look from the product's own brand kit; a disease
+     (therapy) project from the workspace kit in Settings. */
+  /* The project holds its dossier id; the brand it names is the product. */
+  const dossierId = useWorkspaceStore((s) => s.sourcePayload.dossierId);
+  const brandName = useBrandName(dossierId);
+  const product = useProductLibraryStore((s) => s.products.find((p) => p.id === dossierId || p.name === brandName));
+  const kitTarget = !unbranded && product
+    ? { label: "Add Product Brand Kit", href: withTab(productPath(product.id), "brand-kit"), owner: `${product.name}'s brand kit` }
+    : { label: "Workspace Brand Kit", href: "/settings/brand-kit", owner: "your workspace brand kit" };
 
   /* No logo in the kit yet: a branded asset can't go out without one. */
   /* An unbranded project may still carry the company's mark, so it gets the same card, marked optional. */
@@ -387,11 +428,11 @@ export function BrandMarkContent({ unit }: { unit: "scene" | "page" | "ad" | "em
           <div className="text-body font-bold text-ink">{missing ? "Add your logo to continue" : "No logo in your brand kit yet"}</div>
           <p className="mt-0.5 text-label text-ink-3">
             {missing
-              ? <>Branded content carries a logo, and your brand kit has none yet. Add it to the kit once and every project uses it, or upload one just for this project.</>
-              : <>Unbranded content doesn&apos;t need a mark. Add {orgName}&apos;s logo if you want it on this {ASSET_NOUN[unit]}, or leave it off.</>}
+              ? <>Branded content carries a logo. Add it to {kitTarget.owner} once and every project uses it, or upload one just for this project.</>
+              : <>Unbranded content doesn&apos;t need a logo. Add {orgName}&apos;s logo to {kitTarget.owner} if you want it on this {ASSET_NOUN[unit]}, or leave it off.</>}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
-            <Button size="sm" variant={missing ? "primary" : "secondary"} onClick={() => router.push("/settings/brand-kit")}>Add to Brand Kit</Button>
+            <Button size="sm" variant={missing ? "primary" : "secondary"} onClick={() => router.push(kitTarget.href)}>{kitTarget.label}</Button>
             <Button size="sm" variant="secondary" onClick={() => uploadRef.current?.click()}>Upload for This Project</Button>
             {unbranded && <Button size="sm" variant="ghost" onClick={() => setLogoMark({ position: "none" })}>Leave It Off</Button>}
           </div>

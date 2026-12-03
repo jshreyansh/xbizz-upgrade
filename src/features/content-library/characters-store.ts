@@ -5,7 +5,6 @@ import {
   EXAMPLE_CHARACTERS,
   type Character,
 } from "@/features/content-library/characters-data";
-import { isSeededWorkspace } from "@/features/settings/demo-seed";
 
 interface CharactersState {
   characters: Character[];
@@ -42,11 +41,13 @@ export const useCharactersStore = create<CharactersState>((set) => ({
       characters: state.characters.map((c) => (c.id === id ? { ...c, archived } : c)),
     })),
   stash: {},
-  /* The seeded workspaces share the examples; any other starts empty. */
+  /* Every workspace, on every plan, starts with the example characters to
+     cast; a new one is never an empty shelf. (Free can use them but not add
+     its own: see add-own-upgrade.tsx.) */
   switchWorkspace: (from, to) =>
     set((state) => {
       const stash = { ...state.stash, [from]: state.characters };
-      const characters = stash[to] ?? (isSeededWorkspace(to) ? EXAMPLE_CHARACTERS : []);
+      const characters = stash[to] ?? EXAMPLE_CHARACTERS;
       delete stash[to];
       return { stash, characters };
     }),

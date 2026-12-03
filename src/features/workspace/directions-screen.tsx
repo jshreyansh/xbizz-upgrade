@@ -104,6 +104,7 @@ import { EmailDirectionsScreen } from "@/features/workspace/email-directions-scr
 import { IntakeQuestionCard } from "@/features/workspace/intake-question-card";
 import { FormattedMessageText } from "@/features/workspace/chat-message";
 import { cn } from "@/lib/cn";
+import { CreditShortfall, LockedCostNote } from "@/features/billing/credit-gate";
 import type { AssetType, Audience, PresentationMode } from "@/types/content";
 import { ScreenHeader } from "@/components/patterns/screen-header";
 import { VersionChip, type AssetVersion } from "@/features/workspace/version-trail";
@@ -122,11 +123,17 @@ import { Portal } from "@/components/ui/portal";
 
 type PlanSectionId = "sources" | "treatment" | "message" | "delivery" | "voice" | "story" | "product-assets" | "references" | "logo";
 
+/** The two render qualities and what a minute of each costs. */
+const QUALITY_OPTIONS = [
+  { id: "hd", label: "HD Motion", body: "Lifelike motion that stops the scroll, ideal for launches and HCP presentations.", render: "7–9 min" },
+  { id: "cinematic", label: "Cinematic 4K", body: "Ultra-realistic, fully generated 3D anatomical scenes, for flagship congresses.", render: "12–14 min" },
+] as const;
+
 /** One name per section, so the progress bar and the tiles agree. */
 const SECTION_TITLES: Record<PlanSectionId, string> = {
   sources: "Research and Sources",
   treatment: "Creative Treatment",
-  logo: "Brand Mark",
+  logo: "Brand Kit and Logo",
   "product-assets": "Product and Device Visual Assets",
   references: "Visual and Creative References",
   message: "Message and Audience",
@@ -300,6 +307,10 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
   const assetType = useWorkspaceStore((state) => state.assetType);
   // Above the early return on purpose: below it these are conditional hooks.
   const research = usePlanResearch();
+  /* The cost is picked, not defaulted: length and quality start unselected
+     (a length the brief states counts as picked). See credit-gate.tsx. */
+  const [lengthPicked, setLengthPicked] = useState(false);
+  const [qualityPicked, setQualityPicked] = useState(false);
   const [useCaseDrawerOpen, setUseCaseDrawerOpen] = useState(false);
   /* The verified dossier is offered, not pre-added: the user takes it in. */
   const [dossierInUse, setDossierInUse] = useState(false);
@@ -505,6 +516,11 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
   const durationSeconds = duration.includes("30") ? 30 : duration.includes("45") ? 45 : duration.includes("90") ? 90 : 60;
   const estimatedCredits = Math.round((durationSeconds / 60) * (selectedQuality === "cinematic" ? 7500 : 2500));
   const estimatedRenderTime = selectedQuality === "cinematic" ? "12–14 min" : "7–9 min";
+  const qualityCost = (q: "hd" | "cinematic") => Math.round((durationSeconds / 60) * (q === "cinematic" ? 7500 : 2500));
+  const lockedQualities = QUALITY_OPTIONS.filter((q) => qualityCost(q.id) > creditBalance);
+  const costPicked = lengthPicked && qualityPicked;
+  const overBudget = costPicked && estimatedCredits > creditBalance;
+  const needsDelivery = !costPicked || overBudget;
 
   const isMagicAvatar = creationMode === "magic-avatar";
   const defaultTreatment = isMagicAvatar ? "presenter" : creationMode === "magic-reel" ? "narrated" : (assetType === "video" ? presentationMode : derivedPlan.treatmentId);
@@ -767,6 +783,7 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
     (needsPresenter && !presenter ? 1 : 0) +
     (needsProductAssets ? 1 : 0) +
     (brandMarkMissing ? 1 : 0) +
+    (needsDelivery ? 1 : 0) +
     (derivedPlan.sourceConflict && !sourceConflictResolved ? 1 : 0);
 
   const isPlanReady = unresolvedCount === 0;
@@ -862,6 +879,8 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
         return needsProductAssets;
       case "logo":
         return brandMarkMissing;
+      case "delivery":
+        return needsDelivery;
       default:
         /* Everything else arrives with an answer inferred from the brief.
            Not having looked at it yet is not the same as it asking you
@@ -1090,11 +1109,14 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
   const handleIntakeResearched = () => {
     /* What the brief says wins over the default; nothing else is asked. */
     const said = readBriefDefaults(brief);
-    if (said.duration) setDuration(said.duration);
+    if (said.duration) {
+      setDuration(said.duration);
+      setLengthPicked(true);
+    }
     if (intakeQuestions.length === 0) {
       addChatMessage({
         role: "swishx",
-        text: `I've laid the plan out on the left from your brief and the **${brandName}** dossier. It runs **${said.duration ?? duration}**${said.duration ? ", as the brief says" : ""}; change the length in **Delivery and Cost**, or tell me anything else to change.`,
+        text: `I've laid the plan out on the left from your brief and the **${brandName}** dossier. ${said.duration ? `It runs **${said.duration}**, as the brief says; change the length in **Delivery and Cost**` : "Pick its length and quality in **Delivery and Cost**; they set what it costs"}, or tell me anything else to change.`,
       });
       setPlanPhase("plan");
       setPlanLanded(false);
@@ -1163,7 +1185,7 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
     setTimeout(() => {
       addChatMessage({
         role: "swishx",
-        text: `${answers.map((a) => a.reply).join(" ")}\n\nThat's everything I needed. Each file is in its row on the left, and the plan is grounded in the **${brandName}** dossier and approved claims. It runs **${duration}**; change anything on the left or tell me.`,
+        text: `${answers.map((a) => a.reply).join(" ")}\n\nThat's everything I needed. Each file is in its row on the left, and the plan is grounded in the **${brandName}** dossier and approved claims. ${lengthPicked ? `It runs **${duration}**; change` : "Pick its length and quality in **Delivery and Cost**, then change"} anything on the left or tell me.`,
       });
       setPlanPhase("plan");
       /* The rows take about a second and a half to finish arriving. Nothing
@@ -1304,6 +1326,7 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
         reply = `Assigned **Dr. Maya Kapoor** (Dermatology Specialist) as the clinical presenter on the plan canvas.`;
       } else if (lower.includes("45") || lower.includes("shorten")) {
         setDuration("45 sec");
+        setLengthPicked(true);
         reply = `Adjusted target length to **45 seconds** (compact 4-scene narrative).`;
       } else if (lower.includes("moa") || lower.includes("mechanism")) {
         if (!selectedTopics.includes("Mechanism")) {
@@ -1701,7 +1724,7 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
                   {shows("logo") && (
                   <PlanSection
                     icon={Stamp}
-                    title="Brand Mark"
+                    title="Brand Kit and Logo"
                     summary={
                       unbrandedProject
                         && kitLogoEmpty
@@ -2067,9 +2090,11 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
                   <PlanSection
                     icon={MonitorPlay}
                     title="Delivery and Cost"
-                    summary={`${effectiveFormat} · ${duration} · ${selectedQuality === "cinematic" ? "Cinematic 4K" : "HD Motion"}`}
+                    summary={costPicked
+                      ? `${effectiveFormat} · ${duration} · ${selectedQuality === "cinematic" ? "Cinematic 4K" : "HD Motion"}`
+                      : `${effectiveFormat} · Pick a length and quality`}
                     state={planState(sectionNeedsYou("delivery"))}
-                    source={`${estimatedCredits.toLocaleString()} credits`}
+                    source={costPicked ? `${estimatedCredits.toLocaleString()} credits` : undefined}
                     open={openSection === "delivery"}
                     onToggle={() => toggleSection("delivery")}
                   >
@@ -2116,19 +2141,22 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
                       </DecisionRow>
                       <DecisionRow
                         label={assetType === "video" ? "Length" : "Amount"}
-                        value={duration}
+                        value={lengthPicked ? duration : "Not chosen yet"}
                         icon={<Clock3 className="size-4" />}
                         editing={editingDecision === "length"}
                         onEdit={() => setEditingDecision(editingDecision === "length" ? null : "length")}
                       >
                         <SteppedControl
                           label={assetType === "video" ? "Video Length" : "Content Amount"}
-                          value={duration}
+                          value={lengthPicked ? duration : ""}
                           options={profile.lengthOptions}
-                          onChange={setDuration}
+                          onChange={(next) => {
+                            setDuration(next);
+                            setLengthPicked(true);
+                          }}
                         />
                         <div className="mt-3 flex justify-end">
-                          <Button size="sm" onClick={() => setEditingDecision(null)}>
+                          <Button size="sm" disabled={!lengthPicked} onClick={() => setEditingDecision(null)}>
                             Done
                           </Button>
                         </div>
@@ -2140,70 +2168,60 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
                           Generation Output Quality
                         </label>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          {/* Option 1: HD */}
-                          <button
-                            type="button"
-                            onClick={() => setSelectedQuality("hd")}
-                            className={cn(
-                              "group relative rounded-control border p-3 text-left transition-all duration-200 cursor-pointer flex flex-col justify-between",
-                              selectedQuality === "hd"
-                                ? "border-brand bg-tint ring-2 ring-brand/15 shadow-xs"
-                                : "border-hair-2 bg-card hover:border-hair-3 hover:bg-canvas"
-                            )}
-                          >
-                            <div>
-                              <div className="flex items-center justify-between gap-2 mb-1">
-                                <span className="font-extrabold text-body-lg text-ink">HD Motion</span>
-                                <span className="rounded-chip bg-warn-bg border border-warn-line/80 px-2 py-0.5 text-caption font-extrabold text-warn">
-                                  ⚡ {Math.round((durationSeconds / 60) * 2500).toLocaleString()} credits
-                                </span>
-                              </div>
-                              <p className="text-label leading-snug text-ink-3">
-                                Lifelike motion that stops the scroll, ideal for launches and HCP presentations.
-                              </p>
-                            </div>
-                            <div className="mt-2 flex items-center justify-between pt-1.5 border-t border-hair text-caption text-ink-3">
-                              <span className="flex items-center gap-1 font-medium">⏱ 7–9 min render</span>
-                              {selectedQuality === "hd" && (
-                                <span className="font-bold text-brand flex items-center gap-1">
-                                  <Check className="size-3.5" strokeWidth={3} /> Selected
-                                </span>
-                              )}
-                            </div>
-                          </button>
-
-                          {/* Option 2: Cinematic */}
-                          <button
-                            type="button"
-                            onClick={() => setSelectedQuality("cinematic")}
-                            className={cn(
-                              "group relative rounded-control border p-3 text-left transition-all duration-200 cursor-pointer flex flex-col justify-between",
-                              selectedQuality === "cinematic"
-                                ? "border-brand bg-tint ring-2 ring-brand/15 shadow-xs"
-                                : "border-hair-2 bg-card hover:border-hair-3 hover:bg-canvas"
-                            )}
-                          >
-                            <div>
-                              <div className="flex items-center justify-between gap-2 mb-1">
-                                <span className="font-extrabold text-body-lg text-ink">Cinematic 4K</span>
-                                <span className="rounded-chip bg-tint border border-tint-line px-2 py-0.5 text-caption font-extrabold text-brand-deep">
-                                  ⚡ {Math.round((durationSeconds / 60) * 7500).toLocaleString()} credits
-                                </span>
-                              </div>
-                              <p className="text-label leading-snug text-ink-3">
-                                Ultra-realistic, fully generated 3D anatomical scenes, for flagship congresses.
-                              </p>
-                            </div>
-                            <div className="mt-2 flex items-center justify-between pt-1.5 border-t border-hair text-caption text-ink-3">
-                              <span className="flex items-center gap-1 font-medium">⏱ 12–14 min render</span>
-                              {selectedQuality === "cinematic" && (
-                                <span className="font-bold text-brand flex items-center gap-1">
-                                  <Check className="size-3.5" strokeWidth={3} /> Selected
-                                </span>
-                              )}
-                            </div>
-                          </button>
+                          {QUALITY_OPTIONS.map((q) => {
+                            const cost = qualityCost(q.id);
+                            const locked = cost > creditBalance;
+                            const selected = qualityPicked && selectedQuality === q.id;
+                            return (
+                              <button
+                                key={q.id}
+                                type="button"
+                                disabled={locked}
+                                aria-disabled={locked}
+                                onClick={() => {
+                                  setSelectedQuality(q.id);
+                                  setQualityPicked(true);
+                                }}
+                                className={cn(
+                                  "group relative rounded-control border p-3 text-left transition-all duration-200 flex flex-col justify-between",
+                                  locked
+                                    ? "cursor-not-allowed border-hair-2 bg-canvas opacity-70"
+                                    : selected
+                                    ? "cursor-pointer border-brand bg-tint ring-2 ring-brand/15 shadow-xs"
+                                    : "cursor-pointer border-hair-2 bg-card hover:border-hair-3 hover:bg-canvas"
+                                )}
+                              >
+                                <div>
+                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                    <span className="font-extrabold text-body-lg text-ink">{q.label}</span>
+                                    <span className={cn("rounded-chip border px-2 py-0.5 text-caption font-extrabold", q.id === "cinematic" ? "bg-tint border-tint-line text-brand-deep" : "bg-warn-bg border-warn-line/80 text-warn")}>
+                                      ⚡ {cost.toLocaleString()} credits
+                                    </span>
+                                  </div>
+                                  <p className="text-label leading-snug text-ink-3">{q.body}</p>
+                                </div>
+                                <div className="mt-2 flex items-center justify-between gap-2 pt-1.5 border-t border-hair text-caption text-ink-3">
+                                  <span className="flex items-center gap-1 font-medium">⏱ {q.render} render</span>
+                                  {locked ? (
+                                    <LockedCostNote cost={cost} balance={creditBalance} />
+                                  ) : selected ? (
+                                    <span className="font-bold text-brand flex items-center gap-1">
+                                      <Check className="size-3.5" strokeWidth={3} /> Selected
+                                    </span>
+                                  ) : null}
+                                </div>
+                              </button>
+                            );
+                          })}
                         </div>
+                        {/* Something here is beyond the balance: what's short, and how to fix it. */}
+                        {lockedQualities.length > 0 && (
+                          <CreditShortfall
+                            className="mt-2.5"
+                            cost={Math.min(...lockedQualities.map((q) => qualityCost(q.id)))}
+                            what={`${lockedQualities.map((q) => q.label).join(" or ")}${lengthPicked ? ` at ${duration}` : ""}`}
+                          />
+                        )}
                       </div>
 
                       {/* Live Real-Time Cost & Balance Breakdown Card */}
@@ -2215,18 +2233,18 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
                             </div>
                             <div>
                               <div className="text-label font-extrabold uppercase tracking-wider text-white/60">Project Budget</div>
-                              <div className="text-subhead font-[850] text-white">⚡ {estimatedCredits.toLocaleString()} Credits</div>
+                              <div className="text-subhead font-[850] text-white">{costPicked ? <>⚡ {estimatedCredits.toLocaleString()} Credits</> : "Pick a length and quality"}</div>
                             </div>
                           </div>
                           <div className="text-right sm:text-right text-label text-white/70">
                             <span>Team Balance: </span>
-                            <strong className={cn("font-bold", estimatedCredits > creditBalance ? "text-warn-on-dark" : "text-ok-on-dark")}>{creditBalance.toLocaleString()} credits</strong>
+                            <strong className={cn("font-bold", overBudget ? "text-warn-on-dark" : "text-ok-on-dark")}>{creditBalance.toLocaleString()} credits</strong>
                           </div>
                         </div>
                         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-label text-white/75">
-                          <span>Format: <strong className="text-white font-semibold">{effectiveFormat}</strong> ({duration})</span>
-                          <span>Quality: <strong className="text-white font-semibold">{selectedQuality === "cinematic" ? "Cinematic 4K" : "HD Motion"}</strong></span>
-                          <span>Estimated Render: <strong className="text-white font-semibold">~{estimatedRenderTime}</strong></span>
+                          <span>Format: <strong className="text-white font-semibold">{effectiveFormat}</strong>{lengthPicked ? ` (${duration})` : ""}</span>
+                          <span>Quality: <strong className="text-white font-semibold">{qualityPicked ? (selectedQuality === "cinematic" ? "Cinematic 4K" : "HD Motion") : "Not chosen"}</strong></span>
+                          {costPicked && <span>Estimated Render: <strong className="text-white font-semibold">~{estimatedRenderTime}</strong></span>}
                         </div>
                       </div>
                     </div>
@@ -2374,7 +2392,11 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
                     : needsProductAssets
                     ? "Please attach product visual assets"
                     : brandMarkMissing
-                    ? "Add your logo in Brand Mark"
+                    ? "Add your logo in Brand Kit and Logo"
+                    : !costPicked
+                    ? "Pick a length and quality in Delivery and Cost"
+                    : overBudget
+                    ? "Not enough credits for this video. See Delivery and Cost"
                     : needsPresenter && !presenter
                     ? "Please select an AI presenter"
                     : "Please confirm creative treatment"}

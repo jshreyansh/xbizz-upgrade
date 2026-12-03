@@ -10,18 +10,15 @@ import { useTherapyLibraryStore, type TherapyDossier, type TherapyImage } from "
 const EMPTY: TherapyImage[] = [];
 
 /**
- * A therapy area's images, or one disease's. The area's own images flow down
- * to every disease in it; a disease adds images of its own on top.
+ * One disease's images in the Disease Library. Images saved without a
+ * disease (from before the library went disease by disease) still show on
+ * every disease in their therapy area.
  */
 export function TherapyImages({
-  areaId, areaName, dossier, dossiers, canManage,
+  areaId, dossier, canManage,
 }: {
   areaId: string;
-  areaName: string;
-  /** Set on a disease page: its own images first, then the area's. */
-  dossier?: TherapyDossier;
-  /** On the area page, to name the disease an image belongs to. */
-  dossiers?: TherapyDossier[];
+  dossier: TherapyDossier;
   canManage: boolean;
 }) {
   const all = useTherapyLibraryStore((s) => s.images[areaId]) ?? EMPTY;
@@ -29,21 +26,13 @@ export function TherapyImages({
   const removeImage = useTherapyLibraryStore((s) => s.removeImage);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const images = dossier
-    ? [...all.filter((i) => i.dossierId === dossier.id), ...all.filter((i) => !i.dossierId)]
-    : all;
-  const tagFor = (img: TherapyImage) =>
-    dossier
-      ? img.dossierId ? undefined : `From ${areaName}`
-      : img.dossierId ? dossiers?.find((d) => d.id === img.dossierId)?.disease : undefined;
+  const images = [...all.filter((i) => i.dossierId === dossier.id), ...all.filter((i) => !i.dossierId)];
 
   return (
     <div className="space-y-4">
       <SectionHeading
         title="Images"
-        description={dossier
-          ? `${dossier.disease}'s own imagery, plus everything in ${areaName}, which every disease in it can use.`
-          : `Imagery for ${areaName} awareness content. Images without a disease are shared with every disease in ${areaName}.`}
+        description={`Imagery for ${dossier.disease} awareness content: campaign photography, illustrations and patient imagery with consent.`}
         actions={canManage && <Button size="sm" variant="secondary" onClick={() => fileRef.current?.click()}><Upload className="size-4" />Upload Images</Button>}
       />
       <input
@@ -54,7 +43,7 @@ export function TherapyImages({
         className="hidden"
         onChange={(e) => {
           const files = Array.from(e.target.files ?? []);
-          if (files.length) addImages(areaId, files.map((f, i) => ({ id: `ti-${Date.now()}-${i}`, name: f.name, url: URL.createObjectURL(f), dossierId: dossier?.id })));
+          if (files.length) addImages(areaId, files.map((f, i) => ({ id: `ti-${Date.now()}-${i}`, name: f.name, url: URL.createObjectURL(f), dossierId: dossier.id })));
           e.target.value = "";
         }}
       />
@@ -63,9 +52,7 @@ export function TherapyImages({
       ) : (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3">
           {images.map((img) => {
-            const tag = tagFor(img);
-            /* On a disease page, the area's images are removed from the area, not here. */
-            const removable = canManage && (!dossier || img.dossierId === dossier.id);
+            const removable = canManage;
             return (
               <figure key={img.id} className="group relative overflow-hidden rounded-panel border border-hair bg-card">
                 {img.url ? (
@@ -73,9 +60,6 @@ export function TherapyImages({
                   <img src={img.url} alt="" className="aspect-[4/3] w-full object-cover" />
                 ) : (
                   <span aria-hidden className="block aspect-[4/3] w-full" style={{ background: img.gradient }} />
-                )}
-                {tag && (
-                  <span className="absolute left-1.5 top-1.5 rounded-chip bg-card/90 px-2 py-0.5 text-caption font-bold text-ink-2 shadow-hair">{tag}</span>
                 )}
                 <figcaption className="px-2.5 py-2">
                   <span className="block truncate text-label font-bold text-ink">{img.name}</span>

@@ -184,9 +184,9 @@ export function tokenLabel(token: PermissionId): string {
 }
 
 /** A short line for lists: the areas above their lowest level. */
-export function accessHeadline(perms: readonly PermissionId[]): string {
+export function accessHeadline(perms: readonly PermissionId[], hidden: readonly AreaId[] = []): string {
   if (perms.includes("admin")) return "Full access";
-  const parts = AREAS.filter((a) => a.id !== "admin").flatMap((a) => {
+  const parts = AREAS.filter((a) => a.id !== "admin" && !hidden.includes(a.id)).flatMap((a) => {
     const l = levelOf(perms, a.id);
     if (l.id === a.levels[0].id) return [];
     if (a.id === "content") return [l.label];
@@ -234,6 +234,36 @@ export const DEFAULT_ROLES: RoleDef[] = ROLES.map((name) => ({
   system: true,
   locked: name === "Workspace admin",
 }));
+
+/**
+ * Individual plans (Free, Starter, Pro, Max) have no MLR review or approval
+ * chains, so they start with a slim set instead of the eight above (decided
+ * 2026-12-03). Agency and life sciences get the same set; only the plan
+ * changes it. They can still delete these or make their own.
+ */
+const INDIVIDUAL_ROLE_ACCESS: Record<string, AccessSpec> = {
+  "Workspace admin": { admin: "on" },
+  "Editor": { content: "create", library: "view", brand: "manage", pronunciations: "manage", integrations: "view", billing: "view" },
+  "Guest": { content: "comment" },
+};
+export const INDIVIDUAL_DEFAULT_ROLES: RoleDef[] = Object.entries(INDIVIDUAL_ROLE_ACCESS).map(([name, spec]) => ({
+  name,
+  permissions: fromSpec(spec),
+  system: true,
+  locked: name === "Workspace admin",
+}));
+
+/** The access areas that only exist with team review: hidden on individual plans. */
+export const TEAM_ONLY_AREAS: AreaId[] = ["review", "chains"];
+
+/**
+ * Who takes a user seat and who a guest seat, on plans that count them.
+ * Anyone who can create content (or is admin) is a user; someone who can
+ * only view and comment is a guest. Custom roles count the same way.
+ */
+export function isGuestAccess(perms: readonly PermissionId[]): boolean {
+  return !perms.includes("create") && !perms.includes("admin");
+}
 
 /** What a role seeds, by name; nothing for a role that no longer exists. */
 export function rolePermissions(roles: RoleDef[], name: Role): PermissionId[] {

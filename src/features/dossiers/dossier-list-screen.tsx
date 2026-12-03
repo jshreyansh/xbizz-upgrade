@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { PageHeading } from "@/components/patterns/page-heading";
 import { useCan } from "@/features/settings/view-as";
+import { useCanAddToCatalogue } from "@/features/product-library/catalogue-adding";
 import { useRouter } from "next/navigation";
 import { Clock } from "lucide-react";
 import type { BrandDossier } from "@/features/dossiers/dossier-types";
@@ -17,11 +18,13 @@ export function DossierListScreen({
   dossiers,
   onSelectDossier,
 }: DossierListScreenProps) {
+  const canAddToCatalogue = useCanAddToCatalogue();
   const router = useRouter();
   const resetDraft = useDossierDraftStore((s) => s.reset);
 
   /* Dossiers are product source material, kept by whoever manages the Product & Claims Library. */
-  const canCreateDossier = useCan().can("products");
+  const canManageProducts = useCan().can("products");
+  const canCreateDossier = canAddToCatalogue && canManageProducts;
 
   function startNewDossier() {
     resetDraft();

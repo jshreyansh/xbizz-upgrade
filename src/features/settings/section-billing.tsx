@@ -13,9 +13,9 @@ import { Sheet } from "@/components/patterns/sheet";
 import { DataTable, type DataColumn } from "@/components/patterns/data-table";
 import { PageTabs } from "@/components/patterns/page-tabs";
 import { useSettingsStore } from "@/features/settings/settings-store";
-import { RowCard } from "@/components/patterns/row-card";
 import { PricingModal } from "@/features/billing/pricing-modal";
-import { TOP_UP_NOTE, TOP_UP_PACKS, getPlan, type TopUpPack } from "@/features/billing/pricing";
+import { getPlan } from "@/features/billing/pricing";
+import { BuyCreditsModal } from "@/features/billing/credit-gate";
 import { SettingsCard, SettingRow } from "@/features/settings/settings-parts";
 import type { Invoice, TopUpEntry, UsageEntry } from "@/features/settings/settings-types";
 
@@ -38,13 +38,9 @@ export function SectionBilling() {
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [changingPlan, setChangingPlan] = useState(false);
   const [buying, setBuying] = useState(false);
-  /* Seeded workspaces predate plans and are on a contract, so they get every pack. */
   const plan = s.plan ? getPlan(s.plan.id) : undefined;
   const planPrice = s.plan && plan ? plan.pricing[s.plan.billing] : undefined;
   const onFree = s.plan?.id === "free";
-  const teamPacks = !s.plan || s.plan.id === "team" || s.plan.id === "enterprise";
-  const packs = TOP_UP_PACKS.filter((p) => teamPacks || p.bestFor === "All paid plans");
-  const buy = (p: TopUpPack) => { s.topUp(p.credits, `$${p.priceUsd.toLocaleString("en-US")}.00`); setBuying(false); };
 
   const usageCols: DataColumn<UsageEntry>[] = [
     { key: "at", header: "Date", cell: (u) => <Text size="caption" tone="muted">{u.at}</Text> },
@@ -328,19 +324,7 @@ export function SectionBilling() {
         onContact={() => setChangingPlan(false)}
         onClose={() => setChangingPlan(false)}
       />
-      <Modal open={buying} onClose={() => setBuying(false)} title="Buy Credits" description={TOP_UP_NOTE} size="md">
-        <Stack gap={2}>
-          {packs.map((p) => (
-            <RowCard
-              key={p.name}
-              title={`${p.name} · ${p.credits.toLocaleString()} credits`}
-              meta={`Valid for ${p.validFor}${p.bestFor !== "All paid plans" ? ` · ${p.bestFor}` : ""}`}
-              trailing={<Button size="sm" onClick={() => buy(p)}>${p.priceUsd.toLocaleString("en-US")}</Button>}
-              className="p-3"
-            />
-          ))}
-        </Stack>
-      </Modal>
+      <BuyCreditsModal open={buying} onClose={() => setBuying(false)} />
     </Stack>
   );
 }

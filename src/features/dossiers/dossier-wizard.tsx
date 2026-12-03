@@ -5,6 +5,7 @@ import type { BrandDossier, BrandOption, DossierApproval, DossierSource, Dossier
 import { NEW_DOSSIER_TEMPLATE } from "@/features/dossiers/mock-dossiers";
 import { BrandLoader } from "@/components/ui/brand-loader";
 import { CreateBrandModal } from "@/features/product-library/create-brand-modal";
+import { useCanAddToCatalogue } from "@/features/product-library/catalogue-adding";
 import { useBrandCatalog } from "@/features/dossiers/brand-catalog";
 import { DossierReader } from "@/features/dossiers/dossier-reader";
 import type { LibraryProduct } from "@/features/product-library/product-library-types";
@@ -31,6 +32,7 @@ export function DossierWizard({
   onBackToList,
   onDossierCreated,
 }: DossierWizardProps) {
+  const canAddToCatalogue = useCanAddToCatalogue();
   const [step, setStep] = useState<DossierWizardStep>(initialDossier ? "view" : "product");
   const [activeDossier, setActiveDossier] = useState<BrandDossier>(initialDossier || NEW_DOSSIER_TEMPLATE);
   const [selectedSections, setSelectedSections] = useState<string[]>(PHARMA_SECTIONS.map((s) => s.id));
@@ -294,6 +296,7 @@ export function DossierWizard({
                     </span>
                   </button>
                 ))}
+                {canAddToCatalogue && (
                 <button
                   onClick={startNewBrand}
                   style={{
@@ -313,6 +316,7 @@ export function DossierWizard({
                   <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.4}><path d="M12 5v14M5 12h14" /></svg>
                   Add a New Brand
                 </button>
+                )}
               </div>
 
               {isNewBrand && (

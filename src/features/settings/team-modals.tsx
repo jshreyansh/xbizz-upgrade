@@ -9,10 +9,11 @@ import { Chip } from "@/components/ui/chip";
 import { Stack } from "@/components/ui/stack";
 import { Field } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
-import { useSettingsStore } from "@/features/settings/settings-store";
+import { useHiddenAreas, usePlanId, useSeats, useSettingsStore } from "@/features/settings/settings-store";
+import { getPlan } from "@/features/billing/pricing";
 import { AccessGrid, AccessSummary } from "@/features/settings/settings-parts";
 import {
-  SENIORITY, accessHeadline, roleSees, rolePermissions, setLevel, type AreaId, type LevelId,
+  SENIORITY, accessHeadline, isGuestAccess, roleSees, rolePermissions, setLevel, type AreaId, type LevelId,
   type PermissionId, type Role, type Seniority,
 } from "@/features/settings/settings-types";
 import { cn } from "@/lib/cn";
@@ -38,27 +39,41 @@ export function InviteModal({
   open,
   onClose,
   onManageRoles,
+  onUpgrade,
 }: {
   open: boolean;
   onClose: () => void;
   onManageRoles: () => void;
+  /** Opens the plans, for when the seats run out. */
+  onUpgrade: () => void;
 }) {
+  const hiddenAreas = useHiddenAreas();
   const s = useSettingsStore();
-  const firstRole = s.roles.find((r) => r.name === "Marketing")?.name ?? s.roles[0]?.name ?? "";
+  const seats = useSeats();
+  const planName = getPlan(usePlanId()).name;
+  /* On a plan that counts seats, only roles with a seat left can be picked:
+     a role that creates takes a user seat, a view-and-comment role a guest seat. */
+  const fits = (perms: readonly PermissionId[]) => !seats.counted || (isGuestAccess(perms) ? seats.guests.left > 0 : seats.users.left > 0);
+  const roles = s.roles.filter((r) => fits(r.permissions));
+  const guestsOnly = seats.counted && seats.users.left === 0;
+  const firstRole = roles.find((r) => r.name === "Marketing" || r.name === "Editor")?.name ?? roles[0]?.name ?? "";
   /* Each address becomes a chip once a comma, space or Enter follows it. */
   const [emails, setEmails] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [role, setRole] = useState<Role>(firstRole);
   const [seniority, setSeniority] = useState<Seniority>("Associate");
   /* A role removed or renamed since the modal last opened falls back to the first. */
-  const activeRole = s.roles.some((r) => r.name === role) ? role : firstRole;
+  const activeRole = roles.some((r) => r.name === role) ? role : firstRole;
   const roleDefault = rolePermissions(s.roles, activeRole);
+  const seatKind = isGuestAccess(roleDefault) ? "guest" : "user";
+  const seatsLeft = seatKind === "guest" ? seats.guests.left : seats.users.left;
   /* What gets invited: the valid chips, plus a valid address still being typed. */
   const list = [...emails, ...(isEmail(draft.trim()) ? [draft.trim()] : [])].filter(isEmail);
   const invalid = emails.filter((e) => !isEmail(e)).length;
+  const overSeats = seats.counted && list.length > seatsLeft;
 
   const send = () => {
-    if (!list.length) return;
+    if (!list.length || overSeats) return;
     /* Invitees get exactly the role's access. Different access is a different role. */
     s.sendInvites(list, activeRole, seniority, roleDefault);
     setEmails([]);
@@ -71,12 +86,14 @@ export function InviteModal({
       open={open}
       onClose={onClose}
       size="md"
-      title="Invite Teammates"
-      description="They join with the role you pick and get exactly its access."
+      title={guestsOnly ? "Invite Guests" : "Invite Teammates"}
+      description={seats.counted
+        ? `${guestsOnly ? "Guests view and comment on what you share; they don't create or use credits." : "They join with the role you pick and get exactly its access."} ${planName}: ${seats.users.left} of ${seats.users.limit} user ${seats.users.limit === 1 ? "seat" : "seats"} and ${seats.guests.left} of ${seats.guests.limit} guest seats left.`
+        : "They join with the role you pick and get exactly its access."}
       footer={
         <div className="flex w-full items-center justify-end gap-2">
           <Button size="sm" variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button size="sm" onClick={send} disabled={!list.length}>
+          <Button size="sm" onClick={send} disabled={!list.length || overSeats}>
             <Send className="size-3.5" />
             {list.length > 1 ? `Send ${list.length} Invites` : "Send Invite"}
           </Button>
@@ -85,6 +102,20 @@ export function InviteModal({
     >
       <Stack gap={4}>
         <EmailChips emails={emails} draft={draft} onEmails={setEmails} onDraft={setDraft} />
+        {overSeats && (
+          <div className="-mt-2 flex flex-wrap items-center justify-between gap-2 rounded-control border border-warn-line bg-warn-bg px-3 py-2">
+            <Text size="caption" className="text-warn">
+              {planName} has {seatsLeft} {seatKind} {seatsLeft === 1 ? "seat" : "seats"} left. Remove {list.length - seatsLeft === 1 ? "an address" : `${list.length - seatsLeft} addresses`}, or upgrade for more.
+            </Text>
+            <Button size="sm" variant="secondary" onClick={onUpgrade}>Upgrade Plan</Button>
+          </div>
+        )}
+        {guestsOnly && !overSeats && (
+          <Text size="caption" tone="subtle" className="-mt-2 block">
+            Inviting more people who create starts on {seats.users.limit === 1 ? "Pro" : "a bigger plan"}.{" "}
+            <button type="button" onClick={onUpgrade} className="cursor-pointer font-semibold text-brand hover:underline">See plans</button>
+          </Text>
+        )}
         {invalid > 0 && (
           <Text size="caption" className="-mt-2 block text-warn">
             {invalid === 1 ? "One address doesn’t look right" : `${invalid} addresses don’t look right`}. Fix or remove {invalid === 1 ? "it" : "them"}; only valid addresses are invited.
@@ -94,7 +125,7 @@ export function InviteModal({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1">
             <Text size="label" tone="muted" weight="semibold">Role</Text>
-            <SelectMenu size="md" ariaLabel="Role" value={activeRole} onChange={(v) => setRole(v as Role)} options={s.roles.map((r) => ({ value: r.name, label: r.name, hint: accessHeadline(r.permissions) }))} />
+            <SelectMenu size="md" ariaLabel="Role" value={activeRole} onChange={(v) => setRole(v as Role)} options={roles.map((r) => ({ value: r.name, label: r.name, hint: accessHeadline(r.permissions, hiddenAreas) }))} />
           </div>
           <div className="flex flex-col gap-1">
             <Text size="label" tone="muted" weight="semibold">Seniority</Text>
@@ -260,6 +291,7 @@ export function RoleConfigModal({
   /** Filter the members list to a role, so they can be moved before it is removed. */
   onShowMembers: (role: Role) => void;
 }) {
+  const hiddenAreas = useHiddenAreas();
   const s = useSettingsStore();
   const [selected, setSelected] = useState<string>(s.roles[0]?.name ?? NEW);
   const [draftName, setDraftName] = useState(s.roles[0]?.name ?? "");
@@ -358,7 +390,7 @@ export function RoleConfigModal({
                   {r.locked && <Lock className="size-3 shrink-0 text-ink-4" aria-label="Can't be removed" />}
                 </span>
                 <Text size="caption" tone="muted" className="block">
-                  {countFor(r.name)} {countFor(r.name) === 1 ? "member" : "members"} · {accessHeadline(r.permissions)}
+                  {countFor(r.name)} {countFor(r.name) === 1 ? "member" : "members"} · {accessHeadline(r.permissions, hiddenAreas)}
                 </Text>
               </span>
               <Chip size="xs" tone={r.system ? "default" : "brand"}>{r.system ? "System" : "Custom"}</Chip>

@@ -32,6 +32,7 @@ import { cn } from "@/lib/cn";
 import type { Audience } from "@/types/content";
 
 import { Portal } from "@/components/ui/portal";
+import { useCanAddToCatalogue } from "@/features/product-library/catalogue-adding";
 import { Chip } from "@/components/ui/chip";
 
 export interface BrandItem {
@@ -308,6 +309,7 @@ const topicIcons: Record<string, typeof Pill> = {
 };
 
 export function MagicVideoSourceScreen({ embedded = false }: { embedded?: boolean }) {
+  const canAddToCatalogue = useCanAddToCatalogue();
   const router = useRouter();
   const audience = useWorkspaceStore((s) => s.audience);
   const setAudience = useWorkspaceStore((s) => s.setAudience);
@@ -619,7 +621,8 @@ export function MagicVideoSourceScreen({ embedded = false }: { embedded?: boolea
                 })}
               </div>
 
-              {/* Add New Brand Button */}
+              {/* Add New Brand Button. Adding a product is switched off (catalogue-adding.ts). */}
+              {canAddToCatalogue && (
               <button
                 type="button"
                 onClick={() => setIsAddBrandModalOpen(true)}
@@ -628,6 +631,7 @@ export function MagicVideoSourceScreen({ embedded = false }: { embedded?: boolea
                 <Plus className="size-3.5" />
                 <span>Add a New Brand</span>
               </button>
+              )}
             </div>
           )}
 
@@ -753,6 +757,7 @@ export function MagicVideoSourceScreen({ embedded = false }: { embedded?: boolea
                     SwishX requires an approved brand dossier grounded in FDA/EMA prescribing labels and clinical readouts to synthesise compliant video.
                   </p>
                 </div>
+                {canAddToCatalogue && (
                 <Button
                   type="button"
                   onClick={() => router.push("/dossiers")}
@@ -761,6 +766,7 @@ export function MagicVideoSourceScreen({ embedded = false }: { embedded?: boolea
                   <span>Upload or Create for {selectedBrand.name}</span>
                   <ArrowRight className="size-3.5" />
                 </Button>
+                )}
               </div>
             )}
           </div>
@@ -910,7 +916,7 @@ export function MagicVideoSourceScreen({ embedded = false }: { embedded?: boolea
       </div>
 
       {/* ── Add Brand Modal Dialog (Fixed & Sized Properly) ── */}
-      {isAddBrandModalOpen && (
+      {canAddToCatalogue && isAddBrandModalOpen && (
         <Portal>
         <div
           className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4 backdrop-blur-xs animate-in fade-in duration-150"

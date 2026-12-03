@@ -33,6 +33,7 @@ import { moleculeFor } from "@/features/workspace/grounding-dossiers";
 import type { BrandDossier } from "@/features/dossiers/dossier-types";
 import { ResearchSourcesContent, researchSummary, type UploadedDoc } from "@/features/workspace/research-sources-section";
 import { cn } from "@/lib/cn";
+import { useCreditBalance } from "@/features/billing/credit-gate";
 import { ScreenHeader } from "@/components/patterns/screen-header";
 import { useProjectExit } from "@/features/workspace/project-exit";
 import { SaveOrDiscardDialog } from "@/components/patterns/save-or-discard-dialog";
@@ -135,6 +136,10 @@ export function InfographicDirectionsScreen() {
   const unbrandedProject = useWorkspaceStore((s) => s.unbrandedProject);
   const brandMarkMissing = useBrandMarkMissing();
   const kitLogoEmpty = useKitLogoEmpty();
+  const creditBalance = useCreditBalance();
+  /* The page count sets the cost, so it starts unpicked; a count the brief or
+     the chat states counts as picked. See credit-gate.tsx. */
+  const [pagesPicked, setPagesPicked] = useState(false);
   const {
     brief,
     audience,
@@ -256,6 +261,7 @@ export function InfographicDirectionsScreen() {
     }
     if (scenario.assertions.pages) {
       setInfographicPages(String(scenario.assertions.pages) as never);
+      setPagesPicked(true);
     }
 
     // What the user has attached is part of the case, not a constant.
@@ -351,8 +357,13 @@ export function InfographicDirectionsScreen() {
    * "unacknowledged" as "needs you" marks a settled plan as outstanding and
    * makes the count say nothing.
    */
+  const pageCount = Math.min(MAX_PAGES, Math.max(1, Number(infographicPages) || 1));
+  const pagesCost = CREDITS_PER_PAGE * pageCount;
+  /* A poster's pages come from its congress; anything else waits for a count it can pay for. */
+  const pagesNeedYou = !isPoster && (!pagesPicked || pagesCost > creditBalance);
+
   const sectionNeedsYou = (section: PlanSectionId) =>
-    section === "sources" ? !hasGrounding || sourcesUnusable : section === "format" ? posterUnset : section === "logo" ? brandMarkMissing : false;
+    section === "sources" ? !hasGrounding || sourcesUnusable : section === "format" ? posterUnset || pagesNeedYou : section === "logo" ? brandMarkMissing : false;
 
   /* References are always optional: a page blocked for want of a mood board
      is a plan refusing to start over a nice-to-have. */
@@ -391,8 +402,12 @@ export function InfographicDirectionsScreen() {
                   ? `${congress?.acronym} accepts more than one size. Pick the one you are printing.`
                   : "A poster takes its size, delivery and branding rules from the congress it is for.",
           }
+        : pagesNeedYou
+          ? pagesPicked
+            ? { section: "format", title: "Not enough credits for this document", detail: `${pageCountLabel(pageCount)} needs ${pagesCost.toLocaleString()} credits and you have ${creditBalance.toLocaleString()}. See Format and Pages.` }
+            : { section: "format", title: "Pick how many pages", detail: "The page count sets the cost. Choose it in Format and Pages." }
         : brandMarkMissing
-          ? { section: "logo", title: "Add your logo to continue", detail: "Branded content carries a logo, and your brand kit has none yet. Add one in Brand Mark." }
+          ? { section: "logo", title: "Add your logo to continue", detail: "Branded content carries a logo, and its brand kit has none yet. Add one in Brand Kit and Logo." }
           : null;
 
   /* Verification happens on Confirm, not on arrival — and a failure sends you
@@ -400,8 +415,8 @@ export function InfographicDirectionsScreen() {
   /* What the bar reports: a block found on Confirm, or — for a poster — the
      congress still to choose, said before anyone clicks into it. */
   const barBlock =
-    (foundBlock && !(foundBlock.section === "format" && !posterUnset) && !(foundBlock.section === "logo" && !brandMarkMissing) ? foundBlock : null) ??
-    (posterUnset || brandMarkMissing ? planBlock : null);
+    (foundBlock && !(foundBlock.section === "format" && !posterUnset && !pagesNeedYou) && !(foundBlock.section === "logo" && !brandMarkMissing) ? foundBlock : null) ??
+    (posterUnset || pagesNeedYou || brandMarkMissing ? planBlock : null);
 
   const handleConfirmPlan = () => {
     if (verifyingSources) return;
@@ -412,7 +427,7 @@ export function InfographicDirectionsScreen() {
       const unusable = sourcesWillFail;
       if (unusable) setSourcesUnusable(true);
 
-      const block = !hasGrounding || unusable ? "sources" : posterUnset ? "format" : brandMarkMissing ? "logo" : null;
+      const block = !hasGrounding || unusable ? "sources" : posterUnset || pagesNeedYou ? "format" : brandMarkMissing ? "logo" : null;
 
       if (block) {
         setFoundBlock(planBlock);
@@ -436,7 +451,6 @@ export function InfographicDirectionsScreen() {
   /** The one decision row open at a time, as in the video plan. */
   const [editingDecision, setEditingDecision] = useState<string | null>(null);
   const formatLabel = FORMAT_OPTIONS.find((f) => f.id === pageShape)?.label ?? "Portrait 3:4";
-  const pageCount = Math.min(MAX_PAGES, Math.max(1, Number(infographicPages) || 1));
   const [selectedAngles, setSelectedAngles] = useState<string[]>(["Product Introduction", "Mechanism of Action", "Indications"]);
   /** Reference material: how it should look, not what it may say. */
   const [referenceList, setReferenceList] = useState<
@@ -472,7 +486,10 @@ export function InfographicDirectionsScreen() {
        poster's size and pages come from its congress, so the brief can't set them. */
     const said = readBriefDefaults(brief);
     if (!isPoster) {
-      if (said.pages) setInfographicPages(said.pages);
+      if (said.pages) {
+        setInfographicPages(said.pages);
+        setPagesPicked(true);
+      }
       if (said.shape) setPageShape(said.shape);
     }
     if (intakeQuestions.length === 0) {
@@ -482,7 +499,7 @@ export function InfographicDirectionsScreen() {
         role: "swishx",
         text: isPoster
           ? `I've read the brief against the **${brandName}** dossier. Choose the congress on the left: its guidelines set the poster's size, orientation and type sizes, and the plan follows from that.`
-          : `I've laid the plan out on the left from your brief and the **${brandName}** dossier: **${pages} ${pages === 1 ? "page" : "pages"}**, **${shape}**. Change either in the plan, or tell me anything else to change.`,
+          : `I've laid the plan out on the left from your brief and the **${brandName}** dossier, **${shape}**. ${said.pages ? `It's **${pages} ${pages === 1 ? "page" : "pages"}**, as the brief says; change either in the plan` : "Pick how many pages in **Format and Pages**; that sets what it costs"}, or tell me anything else to change.`,
       });
       setPlanPhase("plan");
       return;
@@ -699,9 +716,11 @@ export function InfographicDirectionsScreen() {
         reply = `Selected **Bench Data** template: circular callouts and horizontal bar metrics.`;
       } else if (lower.includes("2 page") || lower.includes("two")) {
         setInfographicPages("2");
+        setPagesPicked(true);
         reply = `Expanded format to **Two Pages** (Front summary + back evidence and safety breakdown).`;
       } else if (lower.includes("1 page") || lower.includes("one")) {
         setInfographicPages("1");
+        setPagesPicked(true);
         reply = `Set format to **One Page** concise executive leave-behind.`;
       }
 
@@ -900,7 +919,7 @@ export function InfographicDirectionsScreen() {
                       in the video plan, rather than tucked into the visuals. */}
                   <CreativePlanSection
                     icon={Stamp}
-                    title="Brand Mark"
+                    title="Brand Kit and Logo"
                     summary={
                       brandNotes.noLogo && congress
                         ? `No logo · not allowed by ${congress.acronym}`
@@ -1223,7 +1242,7 @@ export function InfographicDirectionsScreen() {
                     <CreativePlanSection
                       icon={LayoutGrid}
                       title="Format and Pages"
-                      summary={`${formatLabel} · ${pageCountLabel(pageCount)}`}
+                      summary={`${formatLabel} · ${pagesPicked ? pageCountLabel(pageCount) : "Pick how many pages"}`}
                       state={planState(sectionNeedsYou("format"), sectionOptional("format"))}
                       source="from brief"
                       open={openSection === "format"}
@@ -1251,17 +1270,21 @@ export function InfographicDirectionsScreen() {
                         </DecisionRow>
                         <DecisionRow
                           label="Pages"
-                          value={pageCountLabel(pageCount)}
+                          value={pagesPicked ? `${pageCountLabel(pageCount)} · ${pagesCost.toLocaleString()} credits` : "Not chosen yet"}
                           icon={<Files className="size-4" />}
                           editing={editingDecision === "pages"}
                           onEdit={() => setEditingDecision(editingDecision === "pages" ? null : "pages")}
                         >
                           <CountChoices
                             label="How many pages?"
-                            value={pageCount}
+                            value={pagesPicked ? pageCount : null}
                             max={MAX_PAGES}
                             costPerUnit={CREDITS_PER_PAGE}
-                            onChange={(count) => setInfographicPages(String(count))}
+                            balance={creditBalance}
+                            onChange={(count) => {
+                              setInfographicPages(String(count));
+                              setPagesPicked(true);
+                            }}
                           />
                         </DecisionRow>
                       </div>
@@ -1398,24 +1421,24 @@ export function InfographicDirectionsScreen() {
             {currentStep === "brief" && planPhase === "plan" && (
               <div className="rounded-panel border border-brand/20 bg-gradient-to-r from-tint via-white to-tint p-2 shadow-2xs flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <div className="size-6 rounded-full bg-ok text-white grid place-items-center shrink-0">
-                    <Check className="size-3.5 stroke-[3]" />
+                  <div className={cn("size-6 rounded-full text-white grid place-items-center shrink-0", barBlock ? "bg-warn" : "bg-ok")}>
+                    {barBlock ? <AlertTriangle className="size-3.5" /> : <Check className="size-3.5 stroke-[3]" />}
                   </div>
                   <div className="min-w-0">
                     <div className="text-label font-bold text-ink truncate">
-                      Plan ready
+                      {barBlock ? barBlock.title : "Plan ready"}
                     </div>
                     <div className="text-micro text-ink-3 truncate">
-                      Grounded against {claimsBasis}
+                      {barBlock ? barBlock.detail : `Grounded against ${claimsBasis}`}
                     </div>
                   </div>
                 </div>
                 <Button
                   type="button"
-                  /* A poster cannot leave the plan without its congress, so
-                     this runs the plan's own Confirm check for posters. */
-                  onClick={isPoster ? handleConfirmPlan : goToLayout}
-                  disabled={isPoster && verifyingSources}
+                  /* The same check as the plan's own Confirm: a congress, a
+                     page count the balance covers, a logo. */
+                  onClick={handleConfirmPlan}
+                  disabled={verifyingSources}
                   size="sm"
                   className="h-7.5 px-3 rounded-chip text-label font-bold shadow-xs transition-all shrink-0 cursor-pointer bg-brand hover:bg-brand-deep text-white hover:scale-[1.02]"
                 >

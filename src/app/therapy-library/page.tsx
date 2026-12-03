@@ -5,7 +5,7 @@ import { TherapyLibraryScreen } from "@/features/therapy-library/therapy-library
 
 export default function TherapyLibraryPage() {
   return (
-    <AppShell pageTitle="Therapy Library">
+    <AppShell pageTitle="Disease Library">
       <TherapyLibraryScreen />
     </AppShell>
   );

@@ -2,7 +2,7 @@
 
 import { useMyName } from "@/features/settings/settings-store";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, Eye, FileText, Film, Image as ImageIcon, Library, Link2, Mail, Megaphone, MousePointerClick, Palette, Stamp, PanelRight, PenLine, Send, ShieldCheck, Users, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, Eye, FileText, Film, Image as ImageIcon, Library, Coins, Link2, Mail, Megaphone, MousePointerClick, Palette, Stamp, PanelRight, PenLine, Send, ShieldCheck, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SwishXMark } from "@/components/ui/swishx-mark";
 import { PlanChatHeader } from "@/components/patterns/inspector-tabs";
@@ -13,6 +13,7 @@ import { SplitLayout } from "@/components/patterns/workbench-layout";
 import { SaveOrDiscardDialog } from "@/components/patterns/save-or-discard-dialog";
 import { Toast, useToast } from "@/components/patterns/toast";
 import { cn } from "@/lib/cn";
+import { CreditShortfall, LockedCostNote, useCreditBalance } from "@/features/billing/credit-gate";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { useProjectExit } from "@/features/workspace/project-exit";
 import { ProjectMenu, ProjectTitle } from "@/features/workspace/project-title";
@@ -43,7 +44,18 @@ import { AssetStrip, MediaAssetTile, MediaAttachmentGrid, brandVariations, works
 import { AUDIENCE_LABEL, EMAIL_AUDIENCES, EMAIL_CHANNELS, EMAIL_PURPOSES, SENDER_PLURAL, audienceNoun, isUrl, purposesFor, senderInfo, sendersFor, type EmailAudience, type EmailBacklinkItem, type EmailBlock, type EmailCtaItem, type EmailPiece } from "@/features/workspace/email-options";
 import { ButtonsAndLinks, ChannelPicker } from "@/features/workspace/email-plan-inputs";
 
-type SectionId = "sources" | "materials" | "audience" | "channel" | "visuals" | "references" | "logo" | "button" | "edit";
+type SectionId = "sources" | "materials" | "audience" | "channel" | "cost" | "visuals" | "references" | "logo" | "button" | "edit";
+
+/**
+ * What one email costs, by what it carries (pricing sheet: 15 credits text
+ * only; 60 with images, documents or video). It sets the cost, so it starts
+ * unpicked. See credit-gate.tsx.
+ */
+const EMAIL_KINDS = [
+  { id: "text", label: "Text Only", body: "Copy, claims, safety and links. Light, and fast to approve.", credits: 15 },
+  { id: "rich", label: "Rich Email", body: "Text with images, documents and video, laid out as blocks.", credits: 60 },
+] as const;
+type EmailKind = (typeof EMAIL_KINDS)[number]["id"];
 
 const DRAFT_ONLY: AssetVersion[] = [{ label: "Draft v1", state: "current", at: "Saved just now" }];
 
@@ -65,6 +77,10 @@ export function EmailDirectionsScreen() {
   const exit = useProjectExit();
   const p = useEmailProject();
   const brandMarkMissing = useBrandMarkMissing();
+  const creditBalance = useCreditBalance();
+  const [emailKind, setEmailKind] = useState<EmailKind | null>(null);
+  const emailCost = EMAIL_KINDS.find((k) => k.id === emailKind)?.credits ?? 0;
+  const lockedKinds = EMAIL_KINDS.filter((k) => k.credits > creditBalance);
   const { email, brandName, brandId, purpose } = p;
   const setEmail = useEmailStore((s) => s.set);
   const setAbout = useEmailStore((s) => s.setAbout);
@@ -102,6 +118,7 @@ export function EmailDirectionsScreen() {
     materials: false,
     audience: false,
     channel: false,
+    cost: emailKind === null || emailCost > creditBalance,
     visuals: false,
     references: false,
     logo: !p.unbranded && brandMarkMissing,
@@ -115,6 +132,7 @@ export function EmailDirectionsScreen() {
     ...(!p.unbranded ? (["materials"] as const) : []),
     "audience",
     "channel",
+    "cost",
     ...(p.unbranded ? [] : (["visuals"] as const)),
     "references",
     ...(p.unbranded ? [] : (["logo"] as const)),
@@ -130,6 +148,10 @@ export function EmailDirectionsScreen() {
 
   const blocker = !hasSources
     ? { title: "Add a source to start", detail: "Use the evidence dossier or add files in Research and Sources." }
+    : needsYou.cost
+      ? emailKind === null
+        ? { title: "Pick the email type", detail: "Text only or rich sets what the email costs. Choose it in Email Type and Cost." }
+        : { title: "Not enough credits for this email", detail: `It needs ${emailCost.toLocaleString()} credits and you have ${creditBalance.toLocaleString()}. See Email Type and Cost.` }
     : needsYou.button
       ? {
           title: "Complete buttons and links",
@@ -140,7 +162,7 @@ export function EmailDirectionsScreen() {
             : "Every button and resource backlink must have a valid web address starting with https://",
         }
       : !p.unbranded && brandMarkMissing
-        ? { title: "Add your logo to continue", detail: "Branded content carries a logo, and your brand kit has none yet. Add one in Brand Mark." }
+        ? { title: "Add your logo to continue", detail: "Branded content carries a logo, and its brand kit has none yet. Add one in Brand Kit and Logo." }
         : null;
   const planReady = planPhase === "plan" && !blocker;
 
@@ -580,6 +602,63 @@ export function EmailDirectionsScreen() {
                   <PlanSectionContinue onClick={() => advanceFrom("channel")} />
                 </PlanSectionShell>
 
+                {/* What the email carries, and so what it costs. Starts unpicked; options past the balance are locked. */}
+                <PlanSectionShell
+                  icon={Coins}
+                  title="Email Type and Cost"
+                  summary={emailKind ? `${EMAIL_KINDS.find((k) => k.id === emailKind)!.label} · ${emailCost.toLocaleString()} credits` : "Pick text only or rich"}
+                  state={planState(needsYou.cost)}
+                  open={openSection === "cost"}
+                  onToggle={() => toggleSection("cost")}
+                >
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    {EMAIL_KINDS.map((k) => {
+                      const locked = k.credits > creditBalance;
+                      const selected = emailKind === k.id;
+                      return (
+                        <button
+                          key={k.id}
+                          type="button"
+                          disabled={locked}
+                          onClick={() => setEmailKind(k.id)}
+                          className={cn(
+                            "flex flex-col justify-between rounded-control border p-3 text-left transition-all duration-200",
+                            locked
+                              ? "cursor-not-allowed border-hair-2 bg-canvas opacity-70"
+                              : selected
+                              ? "cursor-pointer border-brand bg-tint ring-2 ring-brand/15"
+                              : "cursor-pointer border-hair-2 bg-card hover:border-hair-3 hover:bg-canvas"
+                          )}
+                        >
+                          <div>
+                            <div className="mb-1 flex items-center justify-between gap-2">
+                              <span className="text-body-lg font-extrabold text-ink">{k.label}</span>
+                              <span className="rounded-chip border border-warn-line/80 bg-warn-bg px-2 py-0.5 text-caption font-extrabold text-warn">⚡ {k.credits} credits</span>
+                            </div>
+                            <p className="text-label leading-snug text-ink-3">{k.body}</p>
+                          </div>
+                          <div className="mt-2 flex items-center justify-between gap-2 border-t border-hair pt-1.5 text-caption text-ink-3">
+                            <span>Balance {creditBalance.toLocaleString()} credits</span>
+                            {locked ? (
+                              <LockedCostNote cost={k.credits} balance={creditBalance} />
+                            ) : selected ? (
+                              <span className="flex items-center gap-1 font-bold text-brand"><Check className="size-3.5" strokeWidth={3} /> Selected</span>
+                            ) : null}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {lockedKinds.length > 0 && (
+                    <CreditShortfall
+                      className="mt-2.5"
+                      cost={Math.min(...lockedKinds.map((k) => k.credits))}
+                      what={`a ${lockedKinds.map((k) => k.label.toLowerCase()).join(" or ")} email`}
+                    />
+                  )}
+                  <PlanSectionContinue onClick={() => advanceFrom("cost")} />
+                </PlanSectionShell>
+
                 {/* 3. Product & device visuals, as in every module. Not for unbranded emails, which can't show the product. */}
                 {!p.unbranded && (
                   <PlanSectionShell
@@ -709,7 +788,7 @@ export function EmailDirectionsScreen() {
                 {!p.unbranded && (
                   <PlanSectionShell
                     icon={Stamp}
-                    title="Brand Logo and Mark"
+                    title="Brand Kit and Logo"
                     summary={brandMarkMissing ? "Your brand kit has no logo yet" : logoMark.position === "none" ? "No logo" : `In the header · ${logoMark.name}`}
                     state={planState(brandMarkMissing, !brandMarkMissing)}
                     source="from brand kit"

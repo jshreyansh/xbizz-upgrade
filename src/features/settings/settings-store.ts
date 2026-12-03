@@ -1,7 +1,7 @@
 "use client";
 
 import { isSeededWorkspace } from "@/features/settings/demo-seed";
-import { planCredits, type Billing, type PlanId } from "@/features/billing/pricing";
+import { PLAN_LIMITS, planCredits, type Billing, type PlanId } from "@/features/billing/pricing";
 
 import { create } from "zustand";
 import { useProductLibraryStore } from "@/features/product-library/product-library-store";
@@ -9,7 +9,7 @@ import { useTherapyLibraryStore } from "@/features/therapy-library/therapy-libra
 import { useCharactersStore } from "@/features/content-library/characters-store";
 import { useVoicesStore } from "@/features/content-library/voices-store";
 import {
-  ROLE_PERMISSIONS, DEFAULT_ROLES, emailDomain, rolePermissions, setLevel, fromSpec, type RoleDef, type AreaId, type LevelId,
+  ROLE_PERMISSIONS, DEFAULT_ROLES, INDIVIDUAL_DEFAULT_ROLES, TEAM_ONLY_AREAS, isGuestAccess, emailDomain, rolePermissions, setLevel, fromSpec, type RoleDef, type AreaId, type LevelId,
   type ApprovalChain, type BrandKit, type IntegrationLog, type IntegrationStatus,
   type Invoice, type JoinRequest, type Language, type Member, type NotificationPref,
   type PendingInvite, type PermissionId, type Pronunciation, type Role, type Seniority,
@@ -578,7 +578,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     const name = `${input.firstName} ${input.lastName}`.trim();
     const accountId = `acct_${uid()}`;
     const workspaceId = `ws_${input.workspaceName.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 18)}_${uid().slice(0, 4)}`;
-    const roles = DEFAULT_ROLES.map((r) => ({ ...r, permissions: [...r.permissions] }));
+    /* A new account starts on Free, an individual plan: the slim role set. */
+    const roles = INDIVIDUAL_DEFAULT_ROLES.map((r) => ({ ...r, permissions: [...r.permissions] }));
     const me: Member = {
       id: `u${uid()}`, name, email: input.email, role: "Workspace admin", seniority: "Director",
       permissions: rolePermissions(roles, "Workspace admin"), status: "active", lastActive: "Online now",
@@ -636,7 +637,17 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     };
   }),
   finishQuestions: ({ heardFrom }) => set({ heardFrom, onboarding: "pricing" }),
-  choosePlan: (id, billing) => set({ plan: { id, billing }, creditBalance: planCredits(id, billing), onboarding: null }),
+  choosePlan: (id, billing) =>
+    set((s) => {
+      const team = id === "team" || id === "enterprise";
+      /* Moving up to Team or Enterprise brings the team roles (reviewers and
+         the rest) alongside whatever the workspace already has. Moving down
+         keeps every role, since people hold them; the review areas just hide. */
+      const roles = team && !isTeamPlan(s)
+        ? [...s.roles, ...DEFAULT_ROLES.filter((d) => !s.roles.some((r) => r.name === d.name)).map((r) => ({ ...r, permissions: [...r.permissions] }))]
+        : s.roles;
+      return { plan: { id, billing }, roles, creditBalance: planCredits(id, billing), onboarding: null };
+    }),
   lastWorkspace: {},
   orgName: "Velmora Therapeutics",
   allowedDomains: ["velmora.com", "swishx.com"],
@@ -1138,6 +1149,55 @@ export function isTeamPlan(s: Pick<SettingsState, "plan" | "workspaceId">): bool
 
 export function useIsTeamPlan(): boolean {
   return useSettingsStore(isTeamPlan);
+}
+
+/** Access areas to leave out of role summaries: MLR Review and Approval Chains on individual plans. */
+export function useHiddenAreas(): readonly AreaId[] {
+  return useIsTeamPlan() ? [] : TEAM_ONLY_AREAS;
+}
+
+export interface SeatCount { used: number; limit: number; left: number }
+export interface Seats {
+  /** False on Team and Enterprise, where seats are not counted in the app. */
+  counted: boolean;
+  users: SeatCount;
+  guests: SeatCount;
+}
+
+/**
+ * Seats on the plan, from the pricing sheet: users can create, guests can
+ * only view and comment (see isGuestAccess). Pending invites hold a seat;
+ * deactivated people don't.
+ */
+export function seatsOf(s: Pick<SettingsState, "plan" | "workspaceId" | "members" | "invites">): Seats {
+  const id = planIdOf(s);
+  const limits = PLAN_LIMITS[id];
+  const people = [
+    ...s.members.filter((m) => m.status !== "deactivated").map((m) => m.permissions),
+    ...s.invites.map((i) => i.permissions),
+  ];
+  const guests = people.filter(isGuestAccess).length;
+  const users = people.length - guests;
+  const count = (used: number, limit: number): SeatCount => ({ used, limit, left: Math.max(0, limit - used) });
+  return { counted: !isTeamPlan(s), users: count(users, limits.users), guests: count(guests, limits.guests) };
+}
+
+export function useSeats(): Seats {
+  const plan = useSettingsStore((s) => s.plan);
+  const workspaceId = useSettingsStore((s) => s.workspaceId);
+  const members = useSettingsStore((s) => s.members);
+  const invites = useSettingsStore((s) => s.invites);
+  return seatsOf({ plan, workspaceId, members, invites });
+}
+
+/** The org's plan id. A new account with no plan is Free; the seeded demo is Enterprise. */
+export function planIdOf(s: Pick<SettingsState, "plan" | "workspaceId">): PlanId {
+  if (s.plan) return s.plan.id;
+  return isSeededWorkspace(s.workspaceId) ? "enterprise" : "free";
+}
+
+export function usePlanId(): PlanId {
+  return useSettingsStore(planIdOf);
 }
 
 /**

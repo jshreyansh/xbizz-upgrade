@@ -86,7 +86,7 @@ export function NewTherapyDossierModal({
     <Modal
       open={open}
       onClose={close}
-      title={existing ? `New Version of ${existing.disease}` : "New Therapy"}
+      title={existing ? `New Version of ${existing.disease}` : "New Disease"}
       description="Disease-level grounding for unbranded and awareness content."
       size="lg"
       footer={

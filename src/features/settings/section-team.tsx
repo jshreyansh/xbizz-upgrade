@@ -13,7 +13,9 @@ import { InviteModal, RoleConfigModal } from "@/features/settings/team-modals";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/patterns/sheet";
 import { DataTable, type DataColumn } from "@/components/patterns/data-table";
-import { useSettingsStore } from "@/features/settings/settings-store";
+import { useHiddenAreas, usePlanId, useSeats, useSettingsStore } from "@/features/settings/settings-store";
+import { PricingModal } from "@/features/billing/pricing-modal";
+import { getPlan } from "@/features/billing/pricing";
 import { SettingsCard, AccessGrid } from "@/features/settings/settings-parts";
 import { useCan } from "@/features/settings/view-as";
 import {
@@ -30,6 +32,7 @@ function sameSet(a: readonly string[], b: readonly string[]) {
 }
 
 export function SectionTeam() {
+  const hiddenAreas = useHiddenAreas();
   const s = useSettingsStore();
   const router = useRouter();
   const inviteRequests = s.invites.filter((i) => i.expired || i.resendRequestedAt);
@@ -39,6 +42,11 @@ export function SectionTeam() {
   const [openMemberId, setOpenMemberId] = useState<string | null>(null);
   /* Adding people and defining roles are separate jobs, so separate modals. */
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [plansOpen, setPlansOpen] = useState(false);
+  /* Individual plans count seats (users create, guests view and comment); Team and Enterprise don't. */
+  const seats = useSeats();
+  const planName = getPlan(usePlanId()).name;
+  const seatsFull = seats.counted && seats.users.left === 0 && seats.guests.left === 0;
   const [rolesOpen, setRolesOpen] = useState(false);
   const [deactivating, setDeactivating] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
@@ -75,7 +83,7 @@ export function SectionTeam() {
         const custom = !sameSet(m.permissions, rolePermissions(s.roles, m.role));
         return (
           <div className="flex min-w-0 items-center gap-1.5">
-            <Text size="caption" tone="muted" className="truncate" title={accessHeadline(m.permissions)}>{accessHeadline(m.permissions)}</Text>
+            <Text size="caption" tone="muted" className="truncate" title={accessHeadline(m.permissions, hiddenAreas)}>{accessHeadline(m.permissions, hiddenAreas)}</Text>
             {/* A member who differs from their role is worth spotting at a glance. */}
             {custom && <span aria-label="Customised" title="Differs from the role default" className="size-1.5 shrink-0 rounded-full bg-brand" />}
           </div>
@@ -106,15 +114,21 @@ export function SectionTeam() {
 
       <SettingsCard
         title="Members"
-        description={canManage ? "Field-force reps are members with the Field Force role. Filter to see just them." : `Who's in ${s.workspaceName}, and what they do.`}
+        description={seats.counted
+          ? `${planName}: ${seats.users.used} of ${seats.users.limit} ${seats.users.limit === 1 ? "user" : "users"} and ${seats.guests.used} of ${seats.guests.limit} guests. Users create; guests view and comment on what's shared with them.`
+          : canManage ? "Field-force reps are members with the Field Force role. Filter to see just them." : `Who's in ${s.workspaceName}, and what they do.`}
         actions={canManage && (
           <div className="flex items-center gap-2">
             <Button size="sm" variant="secondary" onClick={() => setRolesOpen(true)}>
               <Shield className="size-3.5" /> Role Configuration
             </Button>
-            <Button size="sm" onClick={() => setInviteOpen(true)}>
-              <UserPlus className="size-3.5" /> Invite
-            </Button>
+            {seatsFull ? (
+              <Button size="sm" onClick={() => setPlansOpen(true)}>Upgrade Plan</Button>
+            ) : (
+              <Button size="sm" onClick={() => setInviteOpen(true)}>
+                <UserPlus className="size-3.5" /> {seats.counted && seats.users.left === 0 ? "Invite Guests" : "Invite"}
+              </Button>
+            )}
           </div>
         )}
       >
@@ -180,6 +194,15 @@ export function SectionTeam() {
           open
           onClose={() => setInviteOpen(false)}
           onManageRoles={() => { setInviteOpen(false); setRolesOpen(true); }}
+          onUpgrade={() => { setInviteOpen(false); setPlansOpen(true); }}
+        />
+      )}
+      {plansOpen && (
+        <PricingModal
+          open
+          onChoose={(id, billing) => { s.choosePlan(id, billing); setPlansOpen(false); }}
+          onContact={() => setPlansOpen(false)}
+          onClose={() => setPlansOpen(false)}
         />
       )}
       {rolesOpen && (
@@ -221,7 +244,7 @@ export function SectionTeam() {
 
             <div>
               <Text size="label" tone="muted" weight="semibold" className="mb-1.5 block">Role</Text>
-              <SelectMenu size="md" ariaLabel="Role" value={openMember.role} onChange={(v) => s.setMemberRole(openMember.id, v as Role)} options={s.roles.map((r) => ({ value: r.name, label: r.name, hint: accessHeadline(r.permissions) }))} />
+              <SelectMenu size="md" ariaLabel="Role" value={openMember.role} onChange={(v) => s.setMemberRole(openMember.id, v as Role)} options={s.roles.map((r) => ({ value: r.name, label: r.name, hint: accessHeadline(r.permissions, hiddenAreas) }))} />
               <Text size="caption" tone="subtle" className="mt-1 block">
                 Changing the role re-seeds the permissions below.
               </Text>
@@ -304,6 +327,7 @@ export function SectionTeam() {
  * existed once an admin had removed it.
  */
 function JoinRequestRow({ request }: { request: JoinRequest }) {
+  const hiddenAreas = useHiddenAreas();
   const s = useSettingsStore();
   /* Start from the least access: the role with the fewest permissions. */
   const leastAccess = [...s.roles].sort((a, b) => a.permissions.length - b.permissions.length)[0]?.name ?? "";
@@ -332,7 +356,7 @@ function JoinRequestRow({ request }: { request: JoinRequest }) {
         <div className="mt-2.5 flex flex-wrap items-end gap-2 border-t border-warn-line pt-2.5">
           <div className="flex w-52 flex-col gap-1">
             <Text size="caption" tone="muted" weight="semibold">Role</Text>
-            <SelectMenu size="sm" ariaLabel="Role" value={activeRole} onChange={setRole} options={s.roles.map((r) => ({ value: r.name, label: r.name, hint: accessHeadline(r.permissions) }))} menuMinWidth={240} />
+            <SelectMenu size="sm" ariaLabel="Role" value={activeRole} onChange={setRole} options={s.roles.map((r) => ({ value: r.name, label: r.name, hint: accessHeadline(r.permissions, hiddenAreas) }))} menuMinWidth={240} />
           </div>
           <div className="flex w-36 flex-col gap-1">
             <Text size="caption" tone="muted" weight="semibold">Seniority</Text>

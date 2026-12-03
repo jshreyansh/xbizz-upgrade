@@ -14,6 +14,7 @@ import { VoiceTile } from "@/features/content-library/voice-tile";
 import { VoiceCloneModal } from "@/features/content-library/voice-clone-modal";
 import { VoiceEditModal } from "@/features/content-library/voice-edit-modal";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { ADD_OWN_UPGRADE_NOTE, AddOwnUpgradePrompt, useCanAddOwnCharactersAndVoices } from "@/features/billing/add-own-upgrade";
 
 /* The team's own, SwishX's, and the team's put away. Stock voices are never archived. */
 type Shelf = "team" | "swishx" | "archived";
@@ -43,6 +44,10 @@ export function VoicesScreen() {
   const [editing, setEditing] = useState<Voice | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /* Free narrates with the library's voices but can't clone its own. */
+  const canAddOwn = useCanAddOwnCharactersAndVoices();
+  const [upgrading, setUpgrading] = useState(false);
+  const startCloning = () => (canAddOwn ? setCloning(true) : setUpgrading(true));
 
   const say = (message: string) => {
     setToast(message);
@@ -80,7 +85,7 @@ export function VoicesScreen() {
       <PageHeading
         title="Voices"
         description="The voices your videos can be narrated in: your team's own, cloned with consent, and SwishX's stock voices. Each one tagged with its language and voice."
-        actions={canCreate ? <Button onClick={() => setCloning(true)}><Plus className="size-4" />New Voice</Button> : undefined}
+        actions={canCreate ? <Button onClick={startCloning}><Plus className="size-4" />New Voice</Button> : undefined}
       />
 
       <div className="space-y-4">
@@ -129,8 +134,8 @@ export function VoicesScreen() {
           <CreateTile
             icon={<Mic className="size-5" />}
             title="Clone a New Voice"
-            subtitle="Record 10 to 30 seconds with a teleprompter, or upload a clip. Tagged with its language, with consent kept on file."
-            onSelect={() => setCloning(true)}
+            subtitle={canAddOwn ? "Record 10 to 30 seconds with a teleprompter, or upload a clip. Tagged with its language, with consent kept on file." : ADD_OWN_UPGRADE_NOTE}
+            onSelect={startCloning}
           />
         )}
 
@@ -173,6 +178,10 @@ export function VoicesScreen() {
             say(`${voice.name} is ready to use`);
           }}
         />
+      )}
+
+      {upgrading && (
+        <AddOwnUpgradePrompt title="Upgrade to Clone a Voice" onClose={() => setUpgrading(false)} onUpgraded={() => setCloning(true)} />
       )}
 
       {editing && (

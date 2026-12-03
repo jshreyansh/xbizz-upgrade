@@ -18,6 +18,7 @@ import { CharacterEditModal } from "@/features/content-library/character-edit-mo
 import { CharacterRefineModal } from "@/features/content-library/character-refine-modal";
 import { CharacterGalleryModal } from "@/features/content-library/character-gallery-modal";
 import { EmptyState } from "@/components/patterns/empty-state";
+import { ADD_OWN_UPGRADE_NOTE, AddOwnUpgradePrompt, useCanAddOwnCharactersAndVoices } from "@/features/billing/add-own-upgrade";
 
 type Shelf = "active" | "archived";
 
@@ -44,6 +45,11 @@ export function CharactersScreen() {
   const [refining, setRefining] = useState<Character | null>(null);
   const [gallery, setGallery] = useState<Character | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  /* Free casts the examples but can't add its own; each way in asks to upgrade. */
+  const canAddOwn = useCanAddOwnCharactersAndVoices();
+  const [upgrade, setUpgrade] = useState<{ title: string; then: () => void } | null>(null);
+  const startCreating = () =>
+    canAddOwn ? setCreating(true) : setUpgrade({ title: "Upgrade to Add a Character", then: () => setCreating(true) });
 
   const say = (message: string) => {
     setToast(message);
@@ -79,7 +85,7 @@ export function CharactersScreen() {
       <PageHeading
         title="Characters"
         description="People your studios can cast. Each one held as a set of views that agree with each other, so the same face turns up in every asset."
-        actions={canCreate ? <Button onClick={() => setCreating(true)}><Plus className="size-4" />New Character</Button> : undefined}
+        actions={canCreate ? <Button onClick={startCreating}><Plus className="size-4" />New Character</Button> : undefined}
       />
 
       {/* Active / Archived, then search — the order every other shelf here uses. */}
@@ -115,8 +121,8 @@ export function CharactersScreen() {
           <CreateTile
             icon={<UserRoundPlus className="size-5" />}
             title="Create New Character"
-            subtitle="From a description, or from footage and photographs of a real person."
-            onSelect={() => setCreating(true)}
+            subtitle={canAddOwn ? "From a description, or from footage and photographs of a real person." : ADD_OWN_UPGRADE_NOTE}
+            onSelect={startCreating}
           />
         )}
 
@@ -177,6 +183,15 @@ export function CharactersScreen() {
         <CharacterRefineModal
           character={refining}
           onCancel={() => setRefining(null)}
+          onForkLocked={
+            canAddOwn
+              ? undefined
+              : () => {
+                  const character = refining;
+                  setRefining(null);
+                  setUpgrade({ title: "Upgrade to Add a Character", then: () => setRefining(character) });
+                }
+          }
           onReplace={(instruction) => {
             update(refining.id, {
               description: instruction,
@@ -209,6 +224,10 @@ export function CharactersScreen() {
             say(`${newName} added`);
           }}
         />
+      )}
+
+      {upgrade && (
+        <AddOwnUpgradePrompt title={upgrade.title} onClose={() => setUpgrade(null)} onUpgraded={upgrade.then} />
       )}
 
       {gallery && (
