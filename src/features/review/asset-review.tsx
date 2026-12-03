@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, Check, Clock, RotateCcw } from "lucide-react";
-import { chainStagesFor, useSettingsStore } from "@/features/settings/settings-store";
+import { chainStagesFor, useIsTeamPlan, useSettingsStore } from "@/features/settings/settings-store";
 import { stageReviewers, stepLabel, useReviewStore, useWorkspaceReviewItems, type ReviewItem } from "@/features/review/review-store";
 import { useCan } from "@/features/settings/view-as";
 import { cn } from "@/lib/cn";
@@ -18,8 +18,12 @@ import { cn } from "@/lib/cn";
 export function useAssetReview(key: string) {
   const me = useSettingsStore((s) => s.currentUserId);
   const chains = useSettingsStore((s) => s.chains);
-  const stages = chainStagesFor({ chains }, me);
-  const item = useWorkspaceReviewItems().find((i) => i.key === key);
+  /* Individual plans have no approval chain: comments only, and Publish
+     publishes. SwishX's automatic MLR check still runs in the publish window. */
+  const teamPlan = useIsTeamPlan();
+  const stages = teamPlan ? chainStagesFor({ chains }, me) : [];
+  const reviewItem = useWorkspaceReviewItems().find((i) => i.key === key);
+  const item = teamPlan ? reviewItem : undefined;
   const submit = useReviewStore((s) => s.submit);
   /* Share and download wait for the last approval; an asset that never went
      through the funnel (opened from the library as published) is not held. */

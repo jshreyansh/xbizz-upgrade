@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { useMemo } from "react";
-import { SEED_WORKSPACE_ID, useSettingsStore } from "@/features/settings/settings-store";
+import { SEED_WORKSPACE_ID, useIsTeamPlan, useSettingsStore } from "@/features/settings/settings-store";
 import {
   SENIORITY,
   type ApprovalStage,
@@ -407,5 +407,7 @@ export function inWorkspace(item: ReviewItem, workspaceId: string) {
 export function useWorkspaceReviewItems() {
   const items = useReviewStore((s) => s.items);
   const workspaceId = useSettingsStore((s) => s.workspaceId);
-  return useMemo(() => items.filter((i) => inWorkspace(i, workspaceId)), [items, workspaceId]);
+  /* Individual plans have no team review, so nothing is ever in it. */
+  const teamPlan = useIsTeamPlan();
+  return useMemo(() => (teamPlan ? items.filter((i) => inWorkspace(i, workspaceId)) : []), [items, workspaceId, teamPlan]);
 }

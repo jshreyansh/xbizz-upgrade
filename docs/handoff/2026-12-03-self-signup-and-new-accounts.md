@@ -133,6 +133,24 @@ Gated with it:
 | The header shows the signed-in user | `useMyName()` in `settings-store.ts`; used in every studio header (was hardcoded "Maya Kapoor") |
 | The budget shows the real balance | `directions-screen.tsx` "Team Balance" (was hardcoded 50,000) |
 
+### 2.6 Individual plans vs Team and Enterprise
+
+**Individual plans** are Free, Starter, Pro and Max. They get comments and SwishX's automatic MLR
+check ("Run SwishX MLR Review" in the publish window), and Publish publishes straight away.
+**Team and Enterprise** add the team review layer.
+
+| Hidden on individual plans | Where |
+|---|---|
+| The tier rule, in one place | `settings-store.ts` → `isTeamPlan()` / `useIsTeamPlan()`. It reads the org plan; no plan = Free; the seeded demo counts as team |
+| The MLR Review sidebar tab, plus a redirect from `/mlr-review` to Home | `sidebar.tsx` (`teamOnly`), `src/app/mlr-review/page.tsx` |
+| Settings → Compliance and MLR (approval chains) | `settings-shell.tsx` (`teamOnly`) |
+| Veeva in Settings → Integrations | `section-integrations.tsx` |
+| Approval chains in Video, Docs, Ads and Email, so Publish publishes directly | `review/asset-review.tsx` → `useAssetReview` |
+| The Home "waiting on you" card, review notifications and review states | `review-store.ts` → `useWorkspaceReviewItems` returns nothing |
+| "Send to Veeva PromoMats", the email PromoMats package and the audit-trail line in Share | `share-review-modal.tsx` |
+
+Upgrading to Team or Enterprise in the pricing pop-up brings all of it back at once.
+
 ---
 
 ## 3. Decisions made today (keep these)
@@ -144,6 +162,7 @@ Gated with it:
 4. Credits are shared across workspaces. Only org admins create workspaces, and the plan limits how many.
 5. Brand Mark is required for branded content only.
 6. A product someone creates is ready to use immediately (no review).
+7. Individual plans (Free–Max) have comments and the automatic MLR check only. Team MLR review, approval chains and Veeva PromoMats are Team and Enterprise.
 
 ---
 

@@ -4,7 +4,7 @@ import { PageHeading } from "@/components/patterns/page-heading";
 import { useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { PageTabs, type PageTab } from "@/components/patterns/page-tabs";
-import { useSettingsStore } from "@/features/settings/settings-store";
+import { useIsTeamPlan, useSettingsStore } from "@/features/settings/settings-store";
 import { useCan } from "@/features/settings/view-as";
 import type { PermissionId } from "@/features/settings/settings-types";
 
@@ -26,6 +26,8 @@ export interface SettingsSection {
   orgAdminOnly?: boolean;
   /** Shown to anyone holding one of these (Admin holds them all). */
   anyOf?: PermissionId[];
+  /** Team and Enterprise plans only (see isTeamPlan). */
+  teamOnly?: boolean;
 }
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
@@ -34,7 +36,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: "brand-kit",      label: "Workspace Brand Kit", blurb: "The logos, typefaces and colours every asset in this workspace is built from.", anyOf: ["brand"] },
   { id: "profile",        label: "User Profile",        blurb: "Your own details, sign-in, and what reaches you." },
   { id: "team",           label: "Team",                blurb: "Who is in this workspace, what they are, and what they can do." },
-  { id: "compliance",     label: "Compliance and MLR",  blurb: "The stages work passes through between draft and approved.", anyOf: ["chains"] },
+  { id: "compliance",     label: "Compliance and MLR",  blurb: "The stages work passes through between draft and approved.", anyOf: ["chains"], teamOnly: true },
   { id: "integrations",   label: "Integrations",        blurb: "Connected systems for review and distribution.", anyOf: ["integrations"] },
   { id: "appearance",     label: "Appearance",          blurb: "Theme and language, for your account." },
   { id: "billing",        label: "Billing and Usage",   blurb: "Plan, credits, and what has been spent.", anyOf: ["billingView"] },
@@ -55,11 +57,12 @@ export function SettingsShell({ children }: { children: React.ReactNode }) {
   const agency = useSettingsStore((s) => s.accountType === "agency");
 
   const { canAny } = useCan();
+  const teamPlan = useIsTeamPlan();
   const sections = agency
     ? SETTINGS_SECTIONS.flatMap((s) => (AGENCY_SECTIONS[s.id] === null ? [] : [{ ...s, ...AGENCY_SECTIONS[s.id] }]))
     : SETTINGS_SECTIONS;
   const visible = sections.filter((s) =>
-    s.orgAdminOnly ? isOrgAdmin : (!s.adminOnly || isAdmin) && (!s.anyOf || canAny(s.anyOf))
+    s.teamOnly && !teamPlan ? false : s.orgAdminOnly ? isOrgAdmin : (!s.adminOnly || isAdmin) && (!s.anyOf || canAny(s.anyOf))
   );
   const onVisibleRoute = visible.some((s) => pathname === `/settings/${s.id}`);
   const activeId = visible.find((s) => pathname === `/settings/${s.id}`)?.id ?? visible[0]?.id ?? "";

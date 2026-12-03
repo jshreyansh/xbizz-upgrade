@@ -1123,6 +1123,24 @@ export function useMyName(): string {
 }
 
 /**
+ * Team and Enterprise get the team review layer: MLR Review, approval chains
+ * (Settings → Compliance and MLR) and Veeva PromoMats. Individual plans (Free,
+ * Starter, Pro, Max) get comments and SwishX's automatic MLR check only, and
+ * publish straight away. Decided with the user 2026-12-03.
+ *
+ * The plan is the organisation's. A new account with no plan is Free. The
+ * seeded demo has no plan id and is a team account.
+ */
+export function isTeamPlan(s: Pick<SettingsState, "plan" | "workspaceId">): boolean {
+  if (s.plan) return s.plan.id === "team" || s.plan.id === "enterprise";
+  return isSeededWorkspace(s.workspaceId);
+}
+
+export function useIsTeamPlan(): boolean {
+  return useSettingsStore(isTeamPlan);
+}
+
+/**
  * Whether the workspace on screen is one of the seeded demo's. Studio sample
  * files, suggested assets and claim counts are the demo's story; a new
  * account sees what it has really added.

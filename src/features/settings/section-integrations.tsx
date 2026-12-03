@@ -9,7 +9,7 @@ import { Field } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/patterns/sheet";
 import { DataTable, type DataColumn } from "@/components/patterns/data-table";
-import { useSettingsStore } from "@/features/settings/settings-store";
+import { useIsTeamPlan, useSettingsStore } from "@/features/settings/settings-store";
 import { SettingsCard, SettingRow, Toggle, Segmented, ReadOnlyValue } from "@/features/settings/settings-parts";
 import { useCan } from "@/features/settings/view-as";
 import type { IntegrationLog, IntegrationStatus } from "@/features/settings/settings-types";
@@ -82,6 +82,8 @@ export function SectionIntegrations() {
   const s = useSettingsStore();
   /* Integrations: View sees what's connected and its activity; Manage connects and configures. */
   const canManage = useCan().can("integrationsManage");
+  /* Veeva PromoMats is a Team and Enterprise integration (pricing sheet). */
+  const teamPlan = useIsTeamPlan();
   const DIRECTION = { pull: "Pull Only", push: "Push Only", both: "Both" } as const;
   const [open, setOpen] = useState<"veeva" | "teams" | "imessage" | null>(null);
 
@@ -101,6 +103,7 @@ export function SectionIntegrations() {
           : "What this workspace is connected to, for review and distribution. Connecting and configuring comes with Integrations: Manage."}
       >
         <Stack gap={2}>
+          {teamPlan && (
           <IntegrationCard
             name="Veeva"
             blurb="Claims, product records and asset metadata"
@@ -108,6 +111,7 @@ export function SectionIntegrations() {
             primary={canManage ? "Configure" : "Details"}
             onOpen={() => setOpen("veeva")}
           />
+          )}
           <IntegrationCard
             name="Microsoft Teams"
             blurb="Approval requests, alerts and the agent"

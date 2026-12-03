@@ -14,7 +14,7 @@ import { Portal } from "@/components/ui/portal";
 import { SectionHeading } from "@/components/patterns/section-heading";
 import { useCan } from "@/features/settings/view-as";
 import { canDecide, useWorkspaceReviewItems } from "@/features/review/review-store";
-import { useSettingsStore } from "@/features/settings/settings-store";
+import { useIsTeamPlan, useSettingsStore } from "@/features/settings/settings-store";
 
 function greeting(hour: number) {
   if (hour < 5) return "Still up";
@@ -996,6 +996,7 @@ export function HomeScreen() {
   const { me, can } = useCan();
   const members = useSettingsStore((s) => s.members);
   const reviewItems = useWorkspaceReviewItems();
+  const teamPlan = useIsTeamPlan();
   const waiting = me ? reviewItems.filter((i) => canDecide(i, me.id, members)).length : 0;
   const firstName = me ? me.name.replace(/^Dr\.\s*/, "").split(" ")[0] : PERSONA.firstName;
 
@@ -1161,8 +1162,8 @@ export function HomeScreen() {
             </div>
           </div>
 
-          {/* Reviewers: what's waiting on them, ahead of anything else. */}
-          {can("approve") && (
+          {/* Reviewers: what's waiting on them, ahead of anything else. Team plans only. */}
+          {can("approve") && teamPlan && (
             <button
               type="button"
               onClick={() => router.push("/mlr-review")}

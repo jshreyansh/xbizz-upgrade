@@ -19,6 +19,7 @@ import { cn } from "@/lib/cn";
 import { Portal } from "@/components/ui/portal";
 import { Segmented, SegmentedButton } from "@/components/patterns/segmented";
 import { captionLabel, type CaptionStyle } from "@/features/workspace/subtitle-sync";
+import { useIsTeamPlan } from "@/features/settings/settings-store";
 import { EmailVeevaCard } from "@/features/workspace/email-veeva-card";
 import type { veevaPackage } from "@/features/workspace/email-veeva-package";
 
@@ -54,6 +55,8 @@ export function ShareReviewModal({
   captions = "off",
   veeva,
 }: ShareReviewModalProps) {
+  /* Veeva PromoMats is a Team and Enterprise integration (pricing sheet). */
+  const teamPlan = useIsTeamPlan();
   const [copied, setCopied] = useState(false);
   const [activeAction, setActiveAction] = useState<string | null>(null);
   const [creativeFormat, setCreativeFormat] = useState<"pdf" | "png" | "jpg">("pdf");
@@ -248,11 +251,12 @@ export function ShareReviewModal({
                   </div>
                 </button>
 
-                {veeva ? (
+                {veeva && teamPlan ? (
                   <EmailVeevaCard pkg={veeva} onDownloaded={(m) => onShowToast?.(m)} />
                 ) : (
                 <>
                 {/* Option B: Send to Veeva PromoMats */}
+                {teamPlan && (
                 <button
                   type="button"
                   onClick={handleVeeva}
@@ -280,6 +284,7 @@ export function ShareReviewModal({
                     <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />
                   </div>
                 </button>
+                )}
 
                 {/* Option C: Export Master File (Video MP4 or Creative PDF/PNG/JPG) */}
                 {assetType === "ad" ? (
@@ -407,10 +412,15 @@ export function ShareReviewModal({
 
           {/* Footer */}
           <div className="p-4 px-6 border-t border-hair bg-canvas flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-label text-ink-3">
-              <ShieldCheck className="size-3.5 text-ok" />
-              <span>21 CFR Part 11 and Veeva Audit Trail Verified</span>
-            </div>
+            {/* The audit trail is a Team and Enterprise feature. */}
+            {teamPlan ? (
+              <div className="flex items-center gap-1.5 text-label text-ink-3">
+                <ShieldCheck className="size-3.5 text-ok" />
+                <span>21 CFR Part 11 and Veeva Audit Trail Verified</span>
+              </div>
+            ) : (
+              <span />
+            )}
             <Button size="sm" variant="secondary" onClick={onClose} className="px-4">
               Done
             </Button>

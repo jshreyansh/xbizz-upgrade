@@ -31,7 +31,7 @@ import { CreateWorkspaceModal } from "@/features/settings/workspace-modals";
 import { LogoMark } from "@/components/ui/logo-mark";
 import { usePageSettled } from "@/lib/use-load-gates";
 import { canDecide, useWorkspaceReviewItems } from "@/features/review/review-store";
-import { useSettingsStore } from "@/features/settings/settings-store";
+import { useIsTeamPlan, useSettingsStore } from "@/features/settings/settings-store";
 import { LIBRARY_ACCESS, useCan } from "@/features/settings/view-as";
 import type { PermissionId } from "@/features/settings/settings-types";
 
@@ -82,6 +82,8 @@ interface NavItem {
   badge?: number;
   /** Shown only to people holding at least one of these; everyone sees it when absent. */
   requires?: PermissionId[];
+  /** Team and Enterprise plans only (see isTeamPlan). */
+  teamOnly?: boolean;
   /**
    * Shelves that live under this one.
    *
@@ -130,7 +132,7 @@ const ASSET_GROUPS: NavGroup[] = [
   {
     label: "Review",
     items: [
-      { label: "MLR Review", shortLabel: "MLR", icon: "shield", href: "/mlr-review", requires: ["approve", "create"] },
+      { label: "MLR Review", shortLabel: "MLR", icon: "shield", href: "/mlr-review", requires: ["approve", "create"], teamOnly: true },
     ],
   },
   {
@@ -182,10 +184,11 @@ export function Sidebar() {
   const waitingOnMe = reviewItems.filter((i) => canDecide(i, currentUserId, members)).length;
   /* The rail shows only what the person you're viewing as can use. */
   const { can } = useCan();
+  const teamPlan = useIsTeamPlan();
   const visibleGroups = ASSET_GROUPS.map((g) => ({
     ...g,
     items: g.items
-      .filter((item) => !item.requires || item.requires.some((p) => can(p)))
+      .filter((item) => (!item.teamOnly || teamPlan) && (!item.requires || item.requires.some((p) => can(p))))
       .map((item) => ({ ...item, children: item.children?.filter((c) => !c.requires || c.requires.some((p) => can(p))) })),
   })).filter((g) => g.items.length > 0);
   const badgeFor = (item: NavItem) => (item.href === "/mlr-review" ? waitingOnMe || undefined : item.badge);
