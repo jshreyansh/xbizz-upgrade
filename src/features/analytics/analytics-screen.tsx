@@ -1,7 +1,10 @@
 "use client";
 
 import { PageHeading } from "@/components/patterns/page-heading";
-import { TrendingUp, TrendingDown, Minus } from "lucide-react";
+import { TrendingUp, TrendingDown, Minus, BarChart3 } from "lucide-react";
+import { EmptyState } from "@/components/patterns/empty-state";
+import { useSettingsStore } from "@/features/settings/settings-store";
+import { isSeededWorkspace } from "@/features/settings/demo-seed";
 
 interface StatCard {
   label: string;
@@ -57,6 +60,21 @@ function TrendIcon({ trend }: { trend: StatCard["trend"] }) {
 }
 
 export function AnalyticsScreen() {
+  /* The figures below are the seeded demo's; a new workspace has none yet. */
+  const seeded = isSeededWorkspace(useSettingsStore((s) => s.workspaceId));
+  if (!seeded) {
+    return (
+      <div className="page-enter space-y-6 max-w-[1140px] pb-12">
+        <PageHeading title="Analytics" description="How your content studios and dossiers are performing, at a glance." />
+        <EmptyState
+          size="md"
+          icon={<BarChart3 className="size-5" />}
+          title="Nothing to report yet"
+          hint="Once your team makes and publishes content, how it performs shows here."
+        />
+      </div>
+    );
+  }
   return (
     <div className="page-enter space-y-6 max-w-[1140px] pb-12">
       {/* Header */}

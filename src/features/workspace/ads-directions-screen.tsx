@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
-  Plus,
   Upload,
   CheckCircle2,
   Image as ImageIcon,
@@ -38,7 +37,7 @@ import type { Audience } from "@/types/content";
 import { ProjectMenu, ProjectTitle } from "@/features/workspace/project-title";
 import { useAdSubject } from "@/features/workspace/ad-subject";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
-import { useSettingsStore } from "@/features/settings/settings-store";
+import { useSettingsStore, useMyName } from "@/features/settings/settings-store";
 import { useProjectExit } from "@/features/workspace/project-exit";
 import { VersionChip, type AssetVersion } from "@/features/workspace/version-trail";
 import { DossierReaderModal } from "@/features/dossiers/dossier-reader-modal";
@@ -51,7 +50,9 @@ import { IntakePlaceholder } from "@/features/workspace/intake-checklist";
 import { PlanSectionShell, planState, type PlanState } from "@/features/workspace/plan-status";
 import { PlanSectionContinue } from "@/features/workspace/plan-section-continue";
 import { GenerationProgress } from "@/features/workspace/generation-progress";
-import { AdsCampaignStoryboard, AdsToMakeList, KeyMessageFields } from "@/features/workspace/ads-campaign-plan";
+import { AdsCampaignStoryboard, KeyMessageFields } from "@/features/workspace/ads-campaign-plan";
+import { PlacementPills } from "@/features/workspace/placement-pills";
+import { BannerSet } from "@/features/workspace/banner-sizes";
 import { buildAdOutputs, buildImageAd } from "@/features/workspace/ad-campaign";
 import { AdsTemplateStep } from "@/features/workspace/ads-template-step";
 import { CharacterVoiceSoundFields, castSummary, type CastTreatment } from "@/features/workspace/character-voice-sound";
@@ -62,6 +63,7 @@ import {
   DecisionRow,
   HCP_SPECIALITIES,
   specialityLabel,
+  useBrandMarkMissing,
 } from "@/features/workspace/plan-decisions";
 import { IndicationRows } from "@/features/workspace/indication-rows";
 import { LOGO_CORNERS } from "@/features/workspace/logo-watermark";
@@ -70,7 +72,6 @@ import { FormattedMessageText } from "@/features/workspace/chat-message";
 import { PlanChatHeader } from "@/components/patterns/inspector-tabs";
 import { EmptyState } from "@/components/patterns/empty-state";
 import { IntakeQuestionCard } from "@/features/workspace/intake-question-card";
-import { ProjectContextModal } from "@/features/workspace/project-context-modal";
 import { FileNoteDialog } from "@/features/workspace/file-note-dialog";
 import {
   AssetStrip,
@@ -79,7 +80,6 @@ import {
   brandVariations,
   workspaceAssets,
 } from "@/features/workspace/workspace-assets";
-import { INITIAL_BRANDS } from "@/features/workspace/brand-modal-data";
 import {
   buildIntakeQuestions,
   filedAttachments,
@@ -138,9 +138,10 @@ const SUGGESTED_FOR: Record<AdKind, string> = {
 };
 
 export function AdsDirectionsScreen() {
+  const brandMarkMissing = useBrandMarkMissing();
+  const myName = useMyName();
   const {
     brief,
-    setSourcePayload,
     audience,
     setAudience,
     specialities,
@@ -245,7 +246,6 @@ export function AdsDirectionsScreen() {
   const credits = kept.reduce((sum, o) => sum + o.credits, 0);
   const creditBalance = useSettingsStore((st) => st.creditBalance);
   const [editingDecision, setEditingDecision] = useState<string | null>(null);
-  const [changingPlacements, setChangingPlacements] = useState(false);
   /* The media agency's plan, when there is one: it names the placements, so reading it beats picking them. */
   const [mediaPlanName, setMediaPlanName] = useState("");
   const mediaPlanInputRef = useRef<HTMLInputElement>(null);
@@ -303,6 +303,8 @@ export function AdsDirectionsScreen() {
           ? { title: "Reminder ads aren't allowed", detail: `${brandName} has a boxed warning. Choose Product Claim or Help-Seeking Ads.` }
           : kept.length === 0
             ? { title: "No ads to make", detail: "Tick at least one ad in Where It Runs and What It Makes." }
+            : adType !== "unbranded" && brandMarkMissing
+              ? { title: "Add your logo to continue", detail: "Branded content carries a logo, and your brand kit has none yet. Add one in Brand Mark." }
             : needsPresenter
               ? { title: "Choose a presenter", detail: "The video ads are presenter-led. Pick who speaks to camera in Character, Voice and Sound." }
               : null;
@@ -497,7 +499,7 @@ export function AdsDirectionsScreen() {
           <div className="mx-3 h-5 w-px bg-hair" />
           <div className="min-w-0">
             <ProjectTitle kind="ad" fallback={title} className="text-body font-[800]" />
-            <div className="mt-0.5 hidden text-micro text-ink-3 sm:block">Saved just now · Maya Kapoor</div>
+            <div className="mt-0.5 hidden text-micro text-ink-3 sm:block">Saved just now · {myName}</div>
           </div>
           <div className="ml-auto flex items-center gap-2">
             <ProjectMenu kind="ad" fallback={title} />
@@ -872,27 +874,30 @@ export function AdsDirectionsScreen() {
                       </div>
                     ) : (
                       <p className="text-body leading-snug text-ink-2">
-                        Suggested for {SUGGESTED_FOR[adKind]}, reaching {who === "HCP" ? "HCPs" : "patients"}. Add or remove placements, turn off a format you don&apos;t need, or upload your media plan. What&apos;s removed isn&apos;t made, charged, sent to MLR or exported.
+                        Suggested for {SUGGESTED_FOR[adKind]}, reaching {who === "HCP" ? "HCPs" : "patients"}. Click a placement to add or remove it, or its arrow to change formats. What&apos;s off isn&apos;t made, charged or sent to MLR.
                       </p>
                     )}
-                    <AdsToMakeList
-                      outputs={outputs}
-                      placements={adPlacements}
+                    {/* Every placement this audience can run on, chosen and not,
+                        right here rather than behind a pop-up. */}
+                    <PlacementPills
+                      audience={who}
+                      selected={adPlacements}
+                      onToggle={(id) => {
+                        if (adPlacements.includes(id)) {
+                          if (adPlacements.length > 1) setAdPlacements(adPlacements.filter((p) => p !== id));
+                        } else {
+                          setAdPlacements([...adPlacements, id]);
+                        }
+                      }}
                       formats={adFormats}
                       onToggleFormat={(id, format) => {
                         const current = formatsOf(id, adFormats);
                         const next = current.includes(format) ? current.filter((f) => f !== format) : [...current, format];
                         if (next.length) useWorkspaceStore.getState().setAdFormats({ ...adFormats, [id]: next });
                       }}
-                      onRemovePlacement={(id) => {
-                        if (adPlacements.length > 1) setAdPlacements(adPlacements.filter((p) => p !== id));
-                      }}
                     />
+                    <BannerSet placements={adPlacements.filter((id) => formatsOf(id, adFormats).includes("banner"))} />
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button size="sm" variant="secondary" onClick={() => setChangingPlacements(true)} className="gap-1.5">
-                        <Plus className="size-3.5" />
-                        Add Placement
-                      </Button>
                       <Button size="sm" variant="secondary" onClick={() => mediaPlanInputRef.current?.click()} className="gap-1.5">
                         <Upload className="size-3.5" />
                         {mediaPlanName ? "Replace Media Plan" : "Upload Media Plan"}
@@ -1128,11 +1133,13 @@ export function AdsDirectionsScreen() {
                   summary={
                     adType === "unbranded"
                       ? "No logo. Help-seeking ads carry no brand mark"
-                      : logoMark.position === "none"
-                        ? "No logo"
-                        : `${LOGO_CORNERS.find((c) => c.id === logoMark.position)?.label} · ${logoMark.name}`
+                      : brandMarkMissing
+                        ? "Your brand kit has no logo yet"
+                        : logoMark.position === "none"
+                          ? "No logo"
+                          : `${LOGO_CORNERS.find((c) => c.id === logoMark.position)?.label} · ${logoMark.name}`
                   }
-                  state={planState(false, true)}
+                  state={planState(adType !== "unbranded" && brandMarkMissing, adType === "unbranded" || !brandMarkMissing)}
                   source={adType === "unbranded" ? "from branding" : "from brand kit"}
                   open={openSection === "logo"}
                   onToggle={() => toggleSection("logo")}
@@ -1287,31 +1294,6 @@ export function AdsDirectionsScreen() {
               onConfirm={(notes) => {
                 setReferences((prev) => [...prev, ...pendingReference.map((r) => ({ ...r, note: notes[r.id].trim(), kind: "image" as const }))]);
                 setPendingReference([]);
-              }}
-            />
-          )}
-          {changingPlacements && (
-            <ProjectContextModal
-              ad
-              open="placements"
-              context={{
-                brandId: INITIAL_BRANDS.find((b) => b.id === brandId)?.id ?? INITIAL_BRANDS[0].id,
-                audience: who,
-                topics: [],
-                shape: "landscape",
-                adType,
-                placements: adPlacements,
-                formats: adFormats,
-              }}
-              onClose={() => setChangingPlacements(false)}
-              onSave={(next) => {
-                if (next.brandId !== brandId) setSourcePayload({ dossierId: next.brandId });
-                setAudience(next.audience);
-                const blocked = next.adType === "reminder" && brandAdFacts(next.brandId).boxedWarning;
-                changeBranding(blocked ? "product-claim" : next.adType ?? adType);
-                setAdPlacements(next.placements ?? adPlacements);
-                useWorkspaceStore.getState().setAdFormats(next.formats ?? adFormats);
-                setChangingPlacements(false);
               }}
             />
           )}

@@ -12,7 +12,10 @@ import { Modal } from "@/components/ui/modal";
 import { Sheet } from "@/components/patterns/sheet";
 import { DataTable, type DataColumn } from "@/components/patterns/data-table";
 import { PageTabs } from "@/components/patterns/page-tabs";
-import { CREDIT_PRICE_USD, creditsInUsd, useSettingsStore } from "@/features/settings/settings-store";
+import { useSettingsStore } from "@/features/settings/settings-store";
+import { RowCard } from "@/components/patterns/row-card";
+import { PricingModal } from "@/features/billing/pricing-modal";
+import { TOP_UP_NOTE, TOP_UP_PACKS, getPlan, type TopUpPack } from "@/features/billing/pricing";
 import { SettingsCard, SettingRow } from "@/features/settings/settings-parts";
 import type { Invoice, TopUpEntry, UsageEntry } from "@/features/settings/settings-types";
 
@@ -20,7 +23,7 @@ const INVOICE_TONE = { paid: "ok", due: "warn", overdue: "danger", refunded: "de
 const TOPUP_TONE = { paid: "ok", pending: "warn", failed: "danger" } as const;
 
 /** Below this the balance is called out, for everyone who can see it. */
-/* Below this, renders are close to pausing. New agencies start at 2,000. */
+/* Below this, renders are close to pausing. A Free plan starts at 150. */
 const LOW_CREDITS = 1000;
 
 export function SectionBilling() {
@@ -33,6 +36,15 @@ export function SectionBilling() {
   const [history, setHistory] = useState<"usage" | "topups" | "invoices">("usage");
   const [addMethod, setAddMethod] = useState(false);
   const [invoice, setInvoice] = useState<Invoice | null>(null);
+  const [changingPlan, setChangingPlan] = useState(false);
+  const [buying, setBuying] = useState(false);
+  /* Seeded workspaces predate plans and are on a contract, so they get every pack. */
+  const plan = s.plan ? getPlan(s.plan.id) : undefined;
+  const planPrice = s.plan && plan ? plan.pricing[s.plan.billing] : undefined;
+  const onFree = s.plan?.id === "free";
+  const teamPacks = !s.plan || s.plan.id === "team" || s.plan.id === "enterprise";
+  const packs = TOP_UP_PACKS.filter((p) => teamPacks || p.bestFor === "All paid plans");
+  const buy = (p: TopUpPack) => { s.topUp(p.credits, `$${p.priceUsd.toLocaleString("en-US")}.00`); setBuying(false); };
 
   const usageCols: DataColumn<UsageEntry>[] = [
     { key: "at", header: "Date", cell: (u) => <Text size="caption" tone="muted">{u.at}</Text> },
@@ -97,8 +109,8 @@ export function SectionBilling() {
             <div>
               <Text size="caption" className="block uppercase tracking-wider text-white/50">Plan</Text>
               <div className="mt-0.5 flex items-center gap-2">
-                <Text size="title" weight="bold" className="text-white">{s.planName}</Text>
-                <Chip tone="dark" size="xs">Renews {s.renewsOn}</Chip>
+                <Text size="title" weight="bold" className="text-white">{plan?.name ?? s.planName}</Text>
+                {!onFree && <Chip tone="dark" size="xs">{s.plan ? (s.plan.billing === "annual" ? "Annual" : "Monthly") : `Renews ${s.renewsOn}`}</Chip>}
               </div>
             </div>
             <div>
@@ -106,15 +118,13 @@ export function SectionBilling() {
               <Text size="title" weight="bold" className="mt-0.5 block tabular-nums text-white">
                 {s.creditBalance.toLocaleString()}
               </Text>
-              <Text size="caption" className="block tabular-nums text-white/50">
-                Worth {creditsInUsd(s.creditBalance)} · US${CREDIT_PRICE_USD.toFixed(2)} a credit
-              </Text>
+              {planPrice && <Text size="caption" className="block text-white/50">{planPrice.expiry}</Text>}
             </div>
           </div>
           {canManage ? (
             <div className="flex items-center gap-2">
-              <Button size="sm" variant="secondary">Change Plan</Button>
-              <Button size="sm" onClick={() => s.topUp(10000, "$12,500.00")}>Top Up 10,000 · US$12,500</Button>
+              <Button size="sm" variant="secondary" onClick={() => setChangingPlan(true)}>{onFree ? "Upgrade" : "Change Plan"}</Button>
+              {!onFree && <Button size="sm" onClick={() => setBuying(true)}>Buy Credits</Button>}
             </div>
           ) : asked ? (
             <Text size="label" className="text-white/70">Top-up requested. Whoever manages billing has been told.</Text>
@@ -127,7 +137,7 @@ export function SectionBilling() {
       {low && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-warn-line bg-warn-bg px-4 py-3">
           <Text size="body" weight="bold" className="text-warn">
-            {s.creditBalance === 0 ? "No credits left. Renders are paused until this workspace is topped up." : "Credits are running low in this workspace."}
+            {s.creditBalance === 0 ? "No credits left. Renders are paused in every workspace until you top up." : "Credits are running low. Every workspace spends from this balance."}
           </Text>
           {!canManage && !asked && <Button size="sm" variant="secondary" onClick={s.requestTopUp}>Ask for a Top-Up</Button>}
         </div>
@@ -145,7 +155,7 @@ export function SectionBilling() {
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <Button size="sm" variant="secondary" onClick={() => s.dismissTopUpRequest(r.id)}>Dismiss</Button>
-                  <Button size="sm" onClick={() => s.topUp(10000, "$12,500.00")}>Top Up 10,000 · US$12,500</Button>
+                  <Button size="sm" onClick={() => (onFree ? setChangingPlan(true) : setBuying(true))}>{onFree ? "Upgrade" : "Buy Credits"}</Button>
                 </div>
               </div>
             ))}
@@ -312,6 +322,25 @@ export function SectionBilling() {
           </Stack>
         )}
       </Sheet>
+      <PricingModal
+        open={changingPlan}
+        onChoose={(id, billing) => { s.choosePlan(id, billing); setChangingPlan(false); }}
+        onContact={() => setChangingPlan(false)}
+        onClose={() => setChangingPlan(false)}
+      />
+      <Modal open={buying} onClose={() => setBuying(false)} title="Buy Credits" description={TOP_UP_NOTE} size="md">
+        <Stack gap={2}>
+          {packs.map((p) => (
+            <RowCard
+              key={p.name}
+              title={`${p.name} · ${p.credits.toLocaleString()} credits`}
+              meta={`Valid for ${p.validFor}${p.bestFor !== "All paid plans" ? ` · ${p.bestFor}` : ""}`}
+              trailing={<Button size="sm" onClick={() => buy(p)}>${p.priceUsd.toLocaleString("en-US")}</Button>}
+              className="p-3"
+            />
+          ))}
+        </Stack>
+      </Modal>
     </Stack>
   );
 }

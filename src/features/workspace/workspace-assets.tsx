@@ -4,6 +4,8 @@ import { Check, Eye, FileText, Pencil, Play, Plus, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { LogoMark } from "@/components/ui/logo-mark";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
+import { useSettingsStore } from "@/features/settings/settings-store";
+import { isSeededWorkspace } from "@/features/settings/demo-seed";
 
 /**
  * What this brand already has, from the projects before this one.
@@ -151,6 +153,8 @@ function slug(label: string): string {
  * tagged with a variation the project has never heard of cannot be filed.
  */
 export function workspaceAssets(brandName: string, role: WorkspaceAssetRole): WorkspaceAsset[] {
+  /* The brand's history is the demo's: a new account has made nothing yet, so it has nothing to suggest. */
+  if (!isSeededWorkspace(useSettingsStore.getState().workspaceId)) return [];
   const brand = brandName || "Brand";
   const options = brandVariations(brandName);
   const variationAt = (index: number) => options[index] ?? options[0] ?? "";

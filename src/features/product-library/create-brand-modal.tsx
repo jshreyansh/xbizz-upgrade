@@ -1,5 +1,6 @@
 "use client";
 
+import { productPath } from "@/features/product-library/product-path";
 import { useMemo, useRef, useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -161,7 +162,8 @@ export function CreateBrandModal({
       genericName: genericName.trim(),
       type,
       gradient,
-      dossiersVerified: 0,
+      /* The person creating a product is its source of truth, so it is ready to use at once: no review step. */
+      dossiersVerified: 6,
       dossiersTotal: 6,
       claimsApproved: 0,
       views: 0,
@@ -174,7 +176,7 @@ export function CreateBrandModal({
       reset();
     } else {
       handleClose();
-      router.push(`/product-library/${id}`);
+      router.push(productPath(id));
     }
   }
 

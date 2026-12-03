@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { ClientPromptHost } from "@/features/workspace/client-picker";
 import { Sidebar } from "@/features/workspace/sidebar";
 import { Topbar } from "@/features/workspace/topbar";
 import { ViewingAsBanner, useCan } from "@/features/settings/view-as";
@@ -10,6 +9,7 @@ import { TeamDock } from "@/features/team-dock/team-dock";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { takeQueuedToast } from "@/features/workspace/project-exit";
 import { Toast, useToast } from "@/components/patterns/toast";
+import { Onboarding } from "@/features/onboarding/onboarding";
 
 interface AppShellProps {
   children: ReactNode;
@@ -92,8 +92,8 @@ export function AppShell({ children, pageTitle }: AppShellProps) {
       {/* The AI co-workers work on projects, so they're for people who create. */}
       {canCreate && <TeamDock />}
       <Toast message={toastMessage} open={toastOpen} tone={toastTone} />
-      {/* An agency workspace without a client is asked for one here, over whatever page it's on. */}
-      <ClientPromptHost />
+      {/* A new account's first visit: a few questions, then the plans. */}
+      <Onboarding onToast={(m) => showToast(m)} />
     </div>
   );
 }

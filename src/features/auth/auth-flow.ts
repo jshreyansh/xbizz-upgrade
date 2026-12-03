@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { findInvite, findInviteByEmail, orgPeople, useSettingsStore, type AccountType, type Sector } from "@/features/settings/settings-store";
+import { findInvite, findInviteByEmail, orgPeople, useSettingsStore } from "@/features/settings/settings-store";
 import { emailDomain, isPersonalEmail } from "@/features/settings/settings-types";
 
 /**
@@ -11,7 +11,7 @@ import { emailDomain, isPersonalEmail } from "@/features/settings/settings-types
  * - **invite**: has a pending invite, so accept it, give a name, and arrive with that role.
  * - **join**: the company is already on SwishX but nobody invited them, so ask a workspace's admins.
  * - **pending**: has asked already, so back to the waiting screen.
- * - **new**: a company new to SwishX, so set up the organisation and its first workspace.
+ * - **new**: new to SwishX, so a name and a first workspace, then the app.
  * - **removed** / **expired**: can't get in, with why and what to do.
  *
  * Personal addresses never get as far as a code.
@@ -65,9 +65,6 @@ export function emailProblem(email: string): string | undefined {
 
 interface AuthFlowState {
   email: string;
-  /** A new company's confirmed account type, applied once its email is verified. */
-  choice?: { type: AccountType; sector?: Sector };
-  setChoice: (choice?: { type: AccountType; sector?: Sector }) => void;
   route: AuthRoute;
   /** From an invite link, kept while they verify. */
   inviteId?: string;
@@ -81,14 +78,13 @@ export const useAuthFlow = create<AuthFlowState>((set) => ({
   email: "",
   route: { path: "new" },
   setEmail: (email) => set({ email }),
-  setChoice: (choice) => set({ choice }),
   setRoute: (route) => set({ route }),
   setInviteId: (inviteId) => set({ inviteId }),
 }));
 
 /** Addresses that walk each path, for trying the flows in the prototype. */
 export const TRY_EMAILS: Array<{ label: string; email: string; group: "Life sciences" | "Agency" | "Either" }> = [
-  { label: "New company", email: "lee.chen@meridian-tx.com", group: "Either" },
+  { label: "New account", email: "lee.chen@meridian-tx.com", group: "Either" },
   { label: "Personal email", email: "lee.chen@gmail.com", group: "Either" },
   { label: "Invited", email: "nadia.hassan@velmora.com", group: "Life sciences" },
   { label: "Expired invite", email: "grace.liu@velmora.com", group: "Life sciences" },

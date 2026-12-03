@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { AD_PLACEMENTS, adClaims } from "@/features/workspace/ad-options";
 import { LIBRARY_ASSETS, type LibraryAsset } from "@/features/content-library/content-library-data";
+import { useSettingsStore } from "@/features/settings/settings-store";
+import { isSeededWorkspace } from "@/features/settings/demo-seed";
 
 /**
  * Email: what a marketer builds for others to send.
@@ -564,6 +566,8 @@ const NOT_YET: Partial<Record<LibraryAsset["status"], string>> = {
  */
 export function libraryPieces(brandName: string, audience: EmailAudience = "HCP"): EmailPiece[] {
   if (audience === "Consumer") return [];
+  /* A new account has no approved pieces in its library yet, so there is nothing to link or pre-attach. */
+  if (!isSeededWorkspace(useSettingsStore.getState().workspaceId)) return [];
   const forPatients = audience === "Patient";
   let matches = LIBRARY_ASSETS.filter(
     (a) => a.brand.toLowerCase() === (brandName || "").toLowerCase() && a.stage !== "archived" && /patient/i.test(a.audience) === forPatients && !/field/i.test(a.audience)

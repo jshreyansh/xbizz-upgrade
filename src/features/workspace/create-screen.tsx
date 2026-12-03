@@ -1,5 +1,6 @@
 "use client";
 
+import { useMyName } from "@/features/settings/settings-store";
 import { ProjectMenu, ProjectTitle } from "@/features/workspace/project-title";
 import {
   ArrowRight,
@@ -129,6 +130,7 @@ const PRESENTERS = [
 ];
 
 export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
+  const myName = useMyName();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const {
@@ -431,7 +433,7 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
             <ProjectTitle kind={projectKind} fallback={projectName} className="text-body font-[800]" />
           </div>
           <div className="mt-0.5 hidden text-micro text-ink-3 sm:block">
-            Saved just now · Maya Kapoor
+            Saved just now · {myName}
           </div>
         </div>
 

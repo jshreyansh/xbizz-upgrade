@@ -1,5 +1,6 @@
 "use client";
 
+import { useMyName } from "@/features/settings/settings-store";
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowRight, Check, CheckCircle2, Eye, FileText, Film, Image as ImageIcon, Library, Link2, Mail, Megaphone, MousePointerClick, Palette, Stamp, PanelRight, PenLine, Send, ShieldCheck, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -25,7 +26,7 @@ import { usePlanResearch } from "@/features/workspace/use-plan-research";
 import { PlanSectionShell, planState } from "@/features/workspace/plan-status";
 import { PlanSectionContinue } from "@/features/workspace/plan-section-continue";
 import { GenerationProgress } from "@/features/workspace/generation-progress";
-import { BrandMarkContent, ChipChoices, DecisionRow } from "@/features/workspace/plan-decisions";
+import { BrandMarkContent, ChipChoices, DecisionRow, useBrandMarkMissing } from "@/features/workspace/plan-decisions";
 import { IndicationRows } from "@/features/workspace/indication-rows";
 import { ChatAttachmentRow, useChatAttachments } from "@/features/workspace/chat-attachments";
 import { FormattedMessageText } from "@/features/workspace/chat-message";
@@ -57,11 +58,13 @@ const DRAFT_ONLY: AssetVersion[] = [{ label: "Draft v1", state: "current", at: "
  * that say when they need you, chat on the right.
  */
 export function EmailDirectionsScreen() {
+  const myName = useMyName();
   const { setView, chatMessages, addChatMessage, copilotPanelOpen, copilotPanelWidth, setCopilotPanelWidth, setCopilotPanelOpen, toggleCopilotPanel } = useWorkspaceStore();
   const planPhase = useWorkspaceStore((s) => s.planPhase);
   const setPlanPhase = useWorkspaceStore((s) => s.setPlanPhase);
   const exit = useProjectExit();
   const p = useEmailProject();
+  const brandMarkMissing = useBrandMarkMissing();
   const { email, brandName, brandId, purpose } = p;
   const setEmail = useEmailStore((s) => s.set);
   const setAbout = useEmailStore((s) => s.setAbout);
@@ -101,7 +104,7 @@ export function EmailDirectionsScreen() {
     channel: false,
     visuals: false,
     references: false,
-    logo: false,
+    logo: !p.unbranded && brandMarkMissing,
     button: !allCtasValid || !allBacklinksValid,
     edit: false,
   };
@@ -136,7 +139,9 @@ export function EmailDirectionsScreen() {
             ? `Add the web address for "${missingBacklink.title || "a link"}", in Buttons and Links.`
             : "Every button and resource backlink must have a valid web address starting with https://",
         }
-      : null;
+      : !p.unbranded && brandMarkMissing
+        ? { title: "Add your logo to continue", detail: "Branded content carries a logo, and your brand kit has none yet. Add one in Brand Mark." }
+        : null;
   const planReady = planPhase === "plan" && !blocker;
 
   const handleResearched = () => {
@@ -313,7 +318,7 @@ export function EmailDirectionsScreen() {
           <div className="mx-3 h-5 w-px bg-hair" />
           <div className="min-w-0">
             <ProjectTitle kind="email" fallback={p.title} className="text-body font-[800]" />
-            <div className="mt-0.5 hidden text-micro text-ink-3 sm:block">Saved just now · Maya Kapoor</div>
+            <div className="mt-0.5 hidden text-micro text-ink-3 sm:block">Saved just now · {myName}</div>
           </div>
           <div className="ml-auto flex items-center gap-2">
             <ProjectMenu kind="email" fallback={p.title} />
@@ -705,8 +710,8 @@ export function EmailDirectionsScreen() {
                   <PlanSectionShell
                     icon={Stamp}
                     title="Brand Logo and Mark"
-                    summary={logoMark.position === "none" ? "No logo" : `In the header · ${logoMark.name}`}
-                    state={planState(false, true)}
+                    summary={brandMarkMissing ? "Your brand kit has no logo yet" : logoMark.position === "none" ? "No logo" : `In the header · ${logoMark.name}`}
+                    state={planState(brandMarkMissing, !brandMarkMissing)}
                     source="from brand kit"
                     open={openSection === "logo"}
                     onToggle={() => toggleSection("logo")}

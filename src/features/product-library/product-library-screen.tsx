@@ -1,5 +1,6 @@
 "use client";
 
+import { productPath } from "@/features/product-library/product-path";
 import { PageHeading } from "@/components/patterns/page-heading";
 import { PageTabs } from "@/components/patterns/page-tabs";
 import { useMemo, useState } from "react";
@@ -12,6 +13,8 @@ import { Segmented, SegmentedButton } from "@/components/patterns/segmented";
 import { DataList } from "@/components/patterns/data-list";
 import { LibraryTile, TileOpen } from "@/components/patterns/library-tile";
 import { Chip } from "@/components/ui/chip";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/patterns/empty-state";
 
 export function ProductLibraryScreen() {
   const router = useRouter();
@@ -114,14 +117,23 @@ export function ProductLibraryScreen() {
         ))}
       </div>
 
-      {/* Product grid */}
-      {view === "grid" ? (
+      {/* Product grid. A new workspace has no products, so its first is made here. */}
+      {products.length === 0 ? (
+        <EmptyState
+          size="md"
+          iconTone="brand"
+          icon={<Package className="size-5" />}
+          title="No products yet"
+          hint="Add your first drug or device. Its dossiers and approved claims are what every studio writes from."
+          action={<Button onClick={() => setCreateOpen(true)}>Create a Brand</Button>}
+        />
+      ) : view === "grid" ? (
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 18 }}>
         {filtered.map((p, i) => (
           <LibraryTile
             key={p.id}
             delayMs={80 + i * 45}
-            onClick={() => router.push(`/product-library/${p.id}`)}
+            onClick={() => router.push(productPath(p.id))}
             media={
               <div className="relative h-[168px] w-full overflow-hidden" style={{ background: p.gradient }}>
                 {/* Soft pastel wash — lightens the brand gradient into the
@@ -165,7 +177,7 @@ export function ProductLibraryScreen() {
         <DataList
           rows={filtered}
           rowKey={(p) => p.id}
-          onRowClick={(p) => router.push(`/product-library/${p.id}`)}
+          onRowClick={(p) => router.push(productPath(p.id))}
           emptyLabel={`No products match “${query}”.`}
           columns={[
             {
@@ -231,7 +243,7 @@ export function ProductLibraryScreen() {
         />
       )}
 
-      {view === "grid" && filtered.length === 0 && (
+      {view === "grid" && products.length > 0 && filtered.length === 0 && (
         <div style={{ textAlign: "center", padding: "60px 20px", color: "var(--ink-4)", fontSize: 14 }}>
           No products match &ldquo;{query}&rdquo;.
         </div>

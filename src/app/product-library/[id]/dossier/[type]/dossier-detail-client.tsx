@@ -1,5 +1,7 @@
 "use client";
 
+import { productPath } from "@/features/product-library/product-path";
+import { useProductRouteId } from "@/features/product-library/use-product-route-id";
 import { useEffect, useMemo, useRef } from "react";
 import { useParams } from "next/navigation";
 import { BackLink } from "@/components/patterns/back-link";
@@ -19,7 +21,8 @@ import { DOSSIER_TYPES, type DossierTypeName } from "@/features/product-library/
 // param list can't know its id at build time — this still works for it via
 // client-side navigation, the same fine print as the parent page.
 export default function DossierDetailClient() {
-  const { id, type } = useParams<{ id: string; type: string }>();
+  const id = useProductRouteId();
+  const { type } = useParams<{ type: string }>();
   const setNavCollapsed = useWorkspaceStore((s) => s.setNavCollapsed);
 
   /**
@@ -55,7 +58,7 @@ export default function DossierDetailClient() {
         <div className="page-enter flex min-h-[50vh] flex-col items-center justify-center gap-3 text-center">
           <p className="text-title font-bold text-ink">Dossier Not Found</p>
           <p className="max-w-[40ch] text-body-lg text-ink-3">It may have been removed, or the link is out of date.</p>
-          <BackLink href={product ? `/product-library/${product.id}` : "/product-library"}>
+          <BackLink href={product ? productPath(product.id) : "/product-library"}>
             {product ? `Back to ${product.name}` : "Back to Product Library"}
           </BackLink>
         </div>
@@ -66,7 +69,7 @@ export default function DossierDetailClient() {
   return (
     <AppShell pageTitle={`${activeType} Dossier, ${product.name}`}>
       <div className="page-enter space-y-6">
-        <BackLink href={`/product-library/${product.id}`}>{product.name}</BackLink>
+        <BackLink href={productPath(product.id)}>{product.name}</BackLink>
         <DossierReader dossier={dossier} />
       </div>
     </AppShell>

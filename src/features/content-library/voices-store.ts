@@ -2,12 +2,16 @@
 
 import { create } from "zustand";
 import { EXAMPLE_TEAM_VOICES, STOCK_VOICES, voiceLanguage, type Voice } from "@/features/content-library/voices-data";
+import { isSeededWorkspace } from "@/features/settings/demo-seed";
 
 interface VoicesState {
   voices: Voice[];
   add: (voice: Voice) => void;
   update: (id: string, patch: Partial<Voice>) => void;
   setArchived: (id: string, archived: boolean) => void;
+  /** A workspace's own voices; the others wait here. Stock voices are in every one. */
+  stash: Record<string, Voice[]>;
+  switchWorkspace: (from: string, to: string) => void;
 }
 
 /**
@@ -29,6 +33,15 @@ export const useVoicesStore = create<VoicesState>((set) => ({
     })),
   setArchived: (id, archived) =>
     set((state) => ({ voices: state.voices.map((v) => (v.id === id ? { ...v, archived } : v)) })),
+  stash: {},
+  /* The seeded workspaces share the example team voices; any other starts with stock only. */
+  switchWorkspace: (from, to) =>
+    set((state) => {
+      const stash = { ...state.stash, [from]: state.voices };
+      const voices = stash[to] ?? (isSeededWorkspace(to) ? [...EXAMPLE_TEAM_VOICES, ...STOCK_VOICES] : STOCK_VOICES);
+      delete stash[to];
+      return { stash, voices };
+    }),
 }));
 
 /* ── Preview: one voice at a time, across the whole app ── */

@@ -5,7 +5,6 @@ import { PageHeading } from "@/components/patterns/page-heading";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CreateTile } from "@/components/patterns/create-tile";
-import { requireClient } from "@/features/workspace/client-picker";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { BrandDossierModal } from "@/features/workspace/brand-dossier-modal";
 import { StartingPointCard, type StartingPointExample } from "@/features/workspace/starting-point-card";
@@ -190,7 +189,7 @@ export function EmailModeScreen() {
       <PageHeading
         title="Create Email"
         description="Approved Email for HCPs and P&T committees, sent from your CRM."
-        actions={<Button onClick={() => requireClient(() => handleSelect("followup"))}><Plus className="size-4" />New Email</Button>}
+        actions={<Button onClick={() => handleSelect("followup")}><Plus className="size-4" />New Email</Button>}
       />
 
       <div className="grid grid-cols-1 gap-5 pt-1 sm:grid-cols-2 lg:grid-cols-3">
@@ -198,7 +197,7 @@ export function EmailModeScreen() {
           title="Create From Scratch"
           subtitle="Your own brief, grounded in the same approved claims. Senders pick from what you allow."
           delayMs={80}
-          onSelect={() => requireClient(() => handleSelect("followup"))}
+          onSelect={() => handleSelect("followup")}
         />
         {STARTING_POINTS.map((point, i) => (
           <StartingPointCard

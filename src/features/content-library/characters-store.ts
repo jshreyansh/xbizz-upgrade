@@ -5,12 +5,16 @@ import {
   EXAMPLE_CHARACTERS,
   type Character,
 } from "@/features/content-library/characters-data";
+import { isSeededWorkspace } from "@/features/settings/demo-seed";
 
 interface CharactersState {
   characters: Character[];
   add: (character: Character) => void;
   update: (id: string, patch: Partial<Character>) => void;
   setArchived: (id: string, archived: boolean) => void;
+  /** Characters belong to a workspace; the others wait here. */
+  stash: Record<string, Character[]>;
+  switchWorkspace: (from: string, to: string) => void;
 }
 
 /**
@@ -37,4 +41,13 @@ export const useCharactersStore = create<CharactersState>((set) => ({
     set((state) => ({
       characters: state.characters.map((c) => (c.id === id ? { ...c, archived } : c)),
     })),
+  stash: {},
+  /* The seeded workspaces share the examples; any other starts empty. */
+  switchWorkspace: (from, to) =>
+    set((state) => {
+      const stash = { ...state.stash, [from]: state.characters };
+      const characters = stash[to] ?? (isSeededWorkspace(to) ? EXAMPLE_CHARACTERS : []);
+      delete stash[to];
+      return { stash, characters };
+    }),
 }));

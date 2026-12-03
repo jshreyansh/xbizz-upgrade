@@ -1,5 +1,6 @@
 "use client";
 
+import { useMyName } from "@/features/settings/settings-store";
 import {
   AlertCircle,
   ArrowLeft,
@@ -227,6 +228,7 @@ function masterRenderSteps(sceneCount: number, cinematic: boolean): GenerationSt
 }
 
 export function StudioScreen() {
+  const myName = useMyName();
   const {
     selectedSceneId,
     setSelectedSceneId,
@@ -258,6 +260,8 @@ export function StudioScreen() {
      or returning to it — lands on the editor with Preview and Publish open
      and frozen, not on the storyboard. */
   const openedForMlr = useWorkspaceStore.getState().studioEntry === "mlr-review";
+  /* Either way it was fully rendered before it was reviewed, so Edit opens it built. */
+  const restored = openedForMlr || openedForReview;
   const [studioMode, setStudioMode] = useState<"scenes" | "opening-editor" | "editor" | "generating" | "review">(
     openedForReview ? "review" : openedForMlr ? "editor" : "scenes"
   );
@@ -301,7 +305,7 @@ export function StudioScreen() {
    * untouchable for twenty seconds while scene 1 was already idle.
    */
   const [scenePhase, setScenePhase] = useState<Record<string, 0 | 1 | 2>>(() =>
-    openedForMlr ? Object.fromEntries(scenes.map((sc) => [sc.id, 2 as const])) : {}
+    restored ? Object.fromEntries(scenes.map((sc) => [sc.id, 2 as const])) : {}
   );
   /**
    * Where each SHOT's footage has got to.
@@ -318,7 +322,7 @@ export function StudioScreen() {
    * every shot in it is.
    */
   const [shotRender, setShotRender] = useState<Record<string, "keyframes" | "generating" | "ready">>(() =>
-    openedForMlr ? Object.fromEntries(scenes.flatMap((sc) => shotIdsOf(sc)).map((id) => [id, "ready" as const])) : {}
+    restored ? Object.fromEntries(scenes.flatMap((sc) => shotIdsOf(sc)).map((id) => [id, "ready" as const])) : {}
   );
 
   /**
@@ -331,7 +335,7 @@ export function StudioScreen() {
    */
   const genStartRef = useRef(0);
   /* A restored project was fully rendered before its review started. */
-  const [genElapsed, setGenElapsed] = useState(openedForMlr ? MEDIA_LAST : 0);
+  const [genElapsed, setGenElapsed] = useState(restored ? MEDIA_LAST : 0);
 
   const { message: toastMessage, open: toastOpen, tone: toastTone, showToast } = useToast();
 
@@ -1937,7 +1941,7 @@ export function StudioScreen() {
             <div className="flex items-center gap-2">
               <ProjectTitle kind="video" fallback={`${brandName} HCP launch`} published={isReview} className="text-body font-[800]" />
             </div>
-            <div className="mt-0.5 hidden text-micro text-ink-3 sm:block">Saved just now · Maya Kapoor</div>
+            <div className="mt-0.5 hidden text-micro text-ink-3 sm:block">Saved just now · {myName}</div>
           </div>
 
 

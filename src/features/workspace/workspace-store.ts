@@ -149,6 +149,8 @@ interface WorkspaceState {
   copilotPanelResizing: boolean;
   /** The brand mark, across every scene and page — see LogoMark. */
   logoMark: LogoMark;
+  /** A therapy-grounded project names no product, so it carries no brand mark. */
+  unbrandedProject: boolean;
   /** The captions burned into a video: a style, or off. On by default. */
   videoCaptions: CaptionStyle;
   // Infographic / Creative specific states
@@ -318,6 +320,7 @@ const initialState = {
     position: "bottom-right",
     scale: 0.085,
   } as LogoMark,
+  unbrandedProject: false,
   videoCaptions: "standard" as CaptionStyle,
   infographicActivePage: 1 as 1 | 2,
   documentType: "infographic" as DocumentType,

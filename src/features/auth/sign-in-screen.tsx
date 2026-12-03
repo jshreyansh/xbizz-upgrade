@@ -1,16 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { Check, ChevronDown, FileText, Image as ImageIcon, Mail, Megaphone, Video, type LucideIcon } from "lucide-react";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { Field } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 import { Chip } from "@/components/ui/chip";
-import { AccountTypeConfirm, AccountTypePicker } from "@/features/auth/account-type-screen";
 import { emailProblem, routeEmail, TRY_EMAILS, useAuthFlow } from "@/features/auth/auth-flow";
 import { AuthButton, AuthCardHead, AuthStage } from "@/features/auth/auth-stage";
-import { existingAccountFor, useSettingsStore, type AccountType, type Sector } from "@/features/settings/settings-store";
+import { useSettingsStore } from "@/features/settings/settings-store";
 
 const MAKES: Array<{ label: string; icon: LucideIcon }> = [
   { label: "Video", icon: Video },
@@ -77,45 +75,24 @@ function MicrosoftMark() {
   );
 }
 
-export function SignInScreen({ mode }: { mode: "signin" | "signup" }) {
-  const router = useRouter();
+/**
+ * The one way in. A work email (or Google / Microsoft), then a code; whether
+ * that signs you in or signs you up is worked out from the email, so nobody
+ * has to pick the right door first.
+ */
+export function SignInScreen() {
   const setAuthView = useWorkspaceStore((s) => s.setAuthView);
   const { email: storedEmail, setEmail, setRoute, inviteId } = useAuthFlow();
   const [email, setDraft] = useState(storedEmail);
   const [error, setError] = useState<string>();
-  const [type, setType] = useState<AccountType>();
-  const [sector, setSector] = useState<Sector>();
-  const [confirming, setConfirming] = useState(false);
   const [tryOpen, setTryOpen] = useState(false);
-  /* Sign in is just the email; sign up adds what the organisation is. Each has its own address. An invite link is always a sign-in. */
-  const setMode = (next: "signin" | "signup") => router.push(next === "signup" ? "/signup" : "/signin");
-
-  /* Whether this email's company is already on SwishX Studio, and so has a type of its own. */
-  const settings = useSettingsStore();
-  const existing = existingAccountFor(settings, email);
-  const isNew = !inviteId && !emailProblem(email) && !existing;
-  const chosen = type === "agency" || (type === "lifesciences" && !!sector);
-  const signingUp = mode === "signup" && !inviteId;
-  /* Each mode points to the other when the email belongs there. */
-  const wrongMode = !emailProblem(email) && (signingUp ? !!existing : isNew);
 
   /* Work email only: a personal address is stopped here, before any code is sent. */
   function proceed(address = email) {
     const problem = emailProblem(address);
     if (problem) { setError(problem); return; }
-    if (wrongMode) return;
-    if (signingUp) {
-      if (!chosen) { setError("Choose what describes your organisation."); return; }
-      setConfirming(true);
-      return;
-    }
-    go(address);
-  }
-
-  function go(address = email) {
     /* Prototype: the seeded agency and company each own their domain, so the right one opens. */
     useSettingsStore.getState().switchAccountForEmail(address);
-    useAuthFlow.getState().setChoice(signingUp && type ? { type, sector } : undefined);
     setEmail(address.trim());
     setRoute(routeEmail(address, inviteId));
     setAuthView("otp");
@@ -129,28 +106,11 @@ export function SignInScreen({ mode }: { mode: "signin" | "signup" }) {
       /* The studio demo (StudioDemo) is hidden for now; this is the simpler picture. */
       aside={<WhatYouMake />}
     >
-      {/* The mode is the heading; the line under it switches to the other one. */}
-      <AuthCardHead title={signingUp ? "Create Your Account" : "Sign In to SwishX Studio"}>
-        {inviteId ? (
-          "Sign in with your work email."
-        ) : (
-          <>
-            {signingUp ? "Already have an account? " : "New to SwishX Studio? "}
-            <button
-              type="button"
-              onClick={() => { setMode(signingUp ? "signin" : "signup"); setError(undefined); }}
-              className="cursor-pointer font-bold text-brand underline-offset-4 hover:text-brand-deep hover:underline"
-            >
-              {signingUp ? "Sign In" : "Create an Account"}
-            </button>
-          </>
-        )}
+      <AuthCardHead title="Welcome to SwishX Studio">
+        {inviteId ? "Sign in with your work email." : "Sign in or create an account with your work email."}
       </AuthCardHead>
 
       <form onSubmit={(e) => { e.preventDefault(); proceed(); }} className="grid gap-4">
-        {signingUp && (
-          <AccountTypePicker type={type} sector={sector} onType={(t) => { setType(t); setError(undefined); }} onSector={(x) => { setSector(x); setError(undefined); }} />
-        )}
         <Field
           type="email"
           label="Work Email"
@@ -159,33 +119,10 @@ export function SignInScreen({ mode }: { mode: "signin" | "signup" }) {
           placeholder="you@company.com"
           error={error}
           autoComplete="email"
+          autoFocus
         />
-        {wrongMode && (
-          <div className="rise-in flex items-center gap-2.5 rounded-panel border border-hair bg-canvas px-3 py-2.5">
-            <span className="min-w-0 flex-1 text-label leading-snug text-ink-2">
-              {signingUp
-                ? <><b className="text-ink">{existing?.name}</b> is already on SwishX Studio.</>
-                : <>No SwishX Studio account for <b className="text-ink">@{email.split("@")[1]}</b> yet.</>}
-            </span>
-            <button
-              type="button"
-              onClick={() => setMode(signingUp ? "signin" : "signup")}
-              className="shrink-0 cursor-pointer text-label font-bold text-brand hover:text-brand-deep"
-            >
-              {signingUp ? "Sign In Instead" : "Sign Up Instead"}
-            </button>
-          </div>
-        )}
-        <AuthButton type="submit" disabled={wrongMode || (signingUp && !chosen)}>{signingUp ? "Sign Up" : "Sign In"}</AuthButton>
+        <AuthButton type="submit">Continue</AuthButton>
       </form>
-
-      <AccountTypeConfirm
-        open={confirming}
-        type={type}
-        sector={sector}
-        onBack={() => setConfirming(false)}
-        onConfirm={() => { setConfirming(false); go(); }}
-      />
 
       <div className="my-5 flex items-center gap-3 text-caption font-semibold text-ink-4">
         <span className="h-px flex-1 bg-hair" />
@@ -237,7 +174,7 @@ export function SignInScreen({ mode }: { mode: "signin" | "signup" }) {
               key={t.email}
               title={t.email}
               selected={email === t.email}
-              onClick={() => { setDraft(t.email); setError(undefined); setMode(t.label === "New company" ? "signup" : "signin"); }}
+              onClick={() => { setDraft(t.email); setError(undefined); }}
               className={email === t.email ? undefined : "text-ink-3 hover:border-ink-4 hover:text-ink"}
             >
               {t.label}

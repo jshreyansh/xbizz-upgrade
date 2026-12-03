@@ -1,5 +1,6 @@
 "use client";
 
+import { productPath } from "@/features/product-library/product-path";
 import { useCan } from "@/features/settings/view-as";
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -462,7 +463,7 @@ export function ProductDetailScreen({
             return (
               <RowCard
                 key={d.type}
-                onOpen={() => router.push(`/product-library/${product.id}/dossier/${d.type}`)}
+                onOpen={() => router.push(productPath(product.id, d.type))}
                 leading={
                   <span className={`grid size-9 place-items-center rounded-control ${s.bg} ${s.tone}`}>
                     <s.icon size={16} />

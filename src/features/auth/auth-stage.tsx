@@ -1,13 +1,9 @@
 "use client";
 
 import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { LogoMark } from "@/components/ui/logo-mark";
 import { cn } from "@/lib/cn";
-import { useWorkspaceStore } from "@/features/workspace/workspace-store";
-import { useAuthFlow } from "@/features/auth/auth-flow";
-import { useSettingsStore, type AccountType } from "@/features/settings/settings-store";
-import type { AuthView } from "@/types/content";
 
 /**
  * The two-column frame every sign-in step shares: what this step is about on
@@ -15,51 +11,6 @@ import type { AuthView } from "@/types/content";
  * one paragraph and, where it helps, one thing to look at — the left side
  * explains, it doesn't advertise.
  */
-
-/** Setting up a new account is the one path with a fixed number of steps. An agency has no organisation step: it's made from its email's domain. */
-export function newAccountSteps(type: AccountType): Array<{ view: AuthView; label: string }> {
-  return type === "agency"
-    ? [
-        { view: "otp", label: "Verify Email" },
-        { view: "workspace", label: "First Workspace" },
-        { view: "team", label: "Your Team" },
-      ]
-    : [
-        { view: "otp", label: "Verify Email" },
-        { view: "organisation", label: "Organisation" },
-        { view: "workspace", label: "First Workspace" },
-        { view: "team", label: "Your Team" },
-      ];
-}
-
-function StepList() {
-  const authView = useWorkspaceStore((s) => s.authView);
-  const path = useAuthFlow((s) => s.route.path);
-  const accountType = useSettingsStore((s) => s.accountType);
-  const NEW_COMPANY_STEPS = newAccountSteps(accountType);
-  const at = NEW_COMPANY_STEPS.findIndex((s) => s.view === authView);
-  if (path !== "new" || at < 0) return null;
-  return (
-    <ol className="flex flex-wrap items-center gap-x-2 gap-y-2" aria-label="Setting up your company">
-      {NEW_COMPANY_STEPS.map((step, i) => (
-        <li key={step.view} className="flex items-center gap-2">
-          <span
-            className={cn(
-              "grid size-6 place-items-center rounded-full text-caption font-bold",
-              i < at && "bg-white/15 text-white",
-              i === at && "bg-brand text-white",
-              i > at && "border border-white/20 text-white/45"
-            )}
-          >
-            {i < at ? <Check className="size-3.5 stroke-[3]" /> : i + 1}
-          </span>
-          <span className={cn("text-label font-semibold", i === at ? "text-white" : "text-white/50")}>{step.label}</span>
-          {i < NEW_COMPANY_STEPS.length - 1 && <span aria-hidden className="mx-1 h-px w-6 bg-white/20" />}
-        </li>
-      ))}
-    </ol>
-  );
-}
 
 /** The same assurance under every step. */
 export const AUTH_FOOTNOTE = "SOC 2 Type II · ISO 27001 · GDPR · HIPAA and 21 CFR Part 11 aligned";
@@ -117,10 +68,7 @@ export function AuthStage({
           )}
         </div>
 
-        <div className="grid gap-5">
-          <StepList />
-          <p className="m-0 text-caption text-white/35">{footnote ?? AUTH_FOOTNOTE}</p>
-        </div>
+        <p className="m-0 text-caption text-white/35">{footnote ?? AUTH_FOOTNOTE}</p>
       </div>
 
       <div className="relative z-[3] flex flex-1 items-center justify-center overflow-y-auto p-6 md:flex-[.9] md:p-10">

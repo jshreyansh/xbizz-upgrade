@@ -7,9 +7,9 @@ export type EvidenceState = "approved" | "supported" | "changed" | "unsupported"
 
 /** Auth sub-stages within /auth route */
 export type AuthView =
-  | "signin" | "otp" | "organisation" | "workspace" | "team" | "signedout"
-  /** New agency: its welcome credits, once its email is verified. */
-  | "reward"
+  | "signin" | "otp" | "signedout"
+  /** New to SwishX: name and first workspace, then the app (where onboarding asks the rest). */
+  | "start"
   /** Invite link → accept → your details. */
   | "invite" | "details"
   /** Company already on SwishX, not invited → ask to join → wait. */

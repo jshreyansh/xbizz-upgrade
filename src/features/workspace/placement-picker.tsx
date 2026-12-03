@@ -9,11 +9,13 @@ import {
   AD_FORMATS,
   AD_PLACEMENTS,
   bannerOf,
+  bannerSizesOn,
   formatsOf,
   type AdAccount,
   type AdFormat,
   type AdFormatChoice,
   type AdPlacement,
+  type BannerChoice,
 } from "@/features/workspace/ad-options";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { GoogleAdsLogo, LinkedInLogo, MetaLogo, TikTokLogo } from "@/features/workspace/platform-logos";
@@ -69,6 +71,22 @@ const HCP_VIA: Partial<Record<AdPlacement, string>> = {
   tiktok: "HCPs via an NPI-matched audience",
   "linkedin-feed": "HCPs by job title and specialty, or an NPI-matched list",
 };
+
+/**
+ * The line under a placement: for banners, the sizes by name ("Leaderboard,
+ * Medium Rectangle, …"), even before it's ticked; otherwise how it reaches
+ * the audience or what it runs at.
+ */
+export function placementCaption(id: AdPlacement, audience: Audience, on: boolean, formats: AdFormatChoice, banners: BannerChoice): string {
+  const placement = AD_PLACEMENTS.find((p) => p.id === id);
+  if (!placement) return "";
+  const makesBanners = (on ? formatsOf(id, formats) : placement.makes).includes("banner");
+  if (makesBanners) {
+    const { motion } = bannerOf(id, banners);
+    return `${bannerSizesOn(id, banners).map((s) => s.name).join(", ")} · ${motion === "animated" ? "Animated" : "Static"}`;
+  }
+  return (audience === "HCP" ? HCP_VIA[id] : undefined) ?? placement.sizes;
+}
 
 function Frames({ frames, on }: { frames: Frame[]; on: boolean }) {
   const box = 34;
@@ -200,12 +218,7 @@ export function PlacementPicker({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {rows.map((placement) => {
                 const on = selected.includes(placement.id);
-                const via = audience === "HCP" ? HCP_VIA[placement.id] : undefined;
-                /* Banner sizes are chosen in the production plan; here they are only summed up. */
-                const banner = on && formatsOf(placement.id, formats).includes("banner") ? bannerOf(placement.id, banners) : undefined;
-                const caption = banner
-                  ? `${banner.sizes.length} banner ${banner.sizes.length === 1 ? "size" : "sizes"} · ${banner.motion === "animated" ? "Animated" : "Static"}`
-                  : via ?? placement.sizes;
+                const caption = placementCaption(placement.id, audience, on, formats, banners);
                 return (
                   <div
                     key={placement.id}

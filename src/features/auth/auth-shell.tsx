@@ -4,14 +4,11 @@ import { useEffect } from "react";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { useAuthFlow } from "@/features/auth/auth-flow";
 import {
-  BlockedScreen, DetailsScreen, InviteScreen, JoinScreen, OrganisationScreen, WaitingScreen,
+  BlockedScreen, DetailsScreen, InviteScreen, JoinScreen, StartScreen, WaitingScreen,
 } from "@/features/auth/auth-steps";
 import { SignInScreen } from "@/features/auth/sign-in-screen";
 import { OtpScreen } from "@/features/auth/otp-screen";
-import { WorkspaceScreen } from "@/features/auth/workspace-screen";
-import { TeamScreen } from "@/features/auth/team-screen";
 import { SignedOutScreen } from "@/features/auth/signed-out-screen";
-import { AgencyRewardScreen } from "@/features/auth/account-type-screen";
 
 /**
  * The ground behind every step: near-black, one warm glow from the brand
@@ -66,16 +63,20 @@ function Backdrop() {
   );
 }
 
-/** Sign in lives at /signin and sign up at /signup; the steps after them carry on at the same address. */
-export function AuthShell({ mode }: { mode: "signin" | "signup" }) {
+/**
+ * One way in for everyone, at /signin (and /signup, which is the same
+ * screen): a work email and a code. Whether that's signing in or signing up
+ * is worked out from the email, not asked.
+ */
+export function AuthShell() {
   const authView = useWorkspaceStore((s) => s.authView);
   const setAuthView = useWorkspaceStore((s) => s.setAuthView);
 
-  /* Arriving at either address starts at its card, unless you've just signed out. */
+  /* Arriving starts at the email card, unless you've just signed out. */
   useEffect(() => {
     const view = useWorkspaceStore.getState().authView;
     if (view !== "signedout" && view !== "invite") setAuthView("signin");
-  }, [mode, setAuthView]);
+  }, [setAuthView]);
 
   /* An invite link (/signin?invite=…) lands on the invite itself. */
   useEffect(() => {
@@ -100,17 +101,14 @@ export function AuthShell({ mode }: { mode: "signin" | "signup" }) {
 
       {/* Stage content */}
       <div className="relative z-10 flex h-full w-full">
-        {authView === "signin" && <SignInScreen mode={mode} />}
+        {authView === "signin" && <SignInScreen />}
         {authView === "otp" && <OtpScreen />}
-        {authView === "reward" && <AgencyRewardScreen />}
-        {authView === "organisation" && <OrganisationScreen />}
-        {authView === "workspace" && <WorkspaceScreen />}
+        {authView === "start" && <StartScreen />}
         {authView === "invite" && <InviteScreen />}
         {authView === "details" && <DetailsScreen />}
         {authView === "join" && <JoinScreen />}
         {authView === "waiting" && <WaitingScreen />}
         {authView === "blocked" && <BlockedScreen />}
-        {authView === "team" && <TeamScreen />}
         {authView === "signedout" && <SignedOutScreen />}
       </div>
 

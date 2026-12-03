@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsDemoWorkspace } from "@/features/settings/settings-store";
 import { ProjectMenu, ProjectTitle } from "@/features/workspace/project-title";
 import { useState, useRef, useEffect } from "react";
 import {
@@ -52,6 +53,7 @@ import {
   HCP_SPECIALITIES,
   pageCountLabel,
   specialityLabel,
+  useBrandMarkMissing, useKitLogoEmpty,
 } from "@/features/workspace/plan-decisions";
 import { IndicationRows } from "@/features/workspace/indication-rows";
 import { LOGO_CORNERS } from "@/features/workspace/logo-watermark";
@@ -128,6 +130,11 @@ const DRAFT_ONLY: AssetVersion[] = [
 ];
 
 export function InfographicDirectionsScreen() {
+  const demo = useIsDemoWorkspace();
+  const claimsBasis = demo ? "214 approved claims" : "your evidence dossier";
+  const unbrandedProject = useWorkspaceStore((s) => s.unbrandedProject);
+  const brandMarkMissing = useBrandMarkMissing();
+  const kitLogoEmpty = useKitLogoEmpty();
   const {
     brief,
     audience,
@@ -262,7 +269,7 @@ export function InfographicDirectionsScreen() {
             note: "Attached with the brief",
             origin: "new" as const,
           }))
-        : [
+        : !demo ? [] : [
             {
               name: `${brandName}_Clinical_Summary_LeaveBehind.pdf`,
               size: "3.6 MB",
@@ -296,7 +303,8 @@ export function InfographicDirectionsScreen() {
 
   /* The verified dossier is offered, not pre-added: the user takes it in. */
   const [dossierInUse, setDossierInUse] = useState(false);
-  const [uploadedDocs, setUploadedDocs] = useState<UploadedDoc[]>([
+  /* The demo's working files; a new account starts with none. */
+  const [uploadedDocs, setUploadedDocs] = useState<UploadedDoc[]>(() => !demo ? [] : [
     {
       name: `${brandName}_Clinical_Summary_LeaveBehind.pdf`,
       size: "3.6 MB",
@@ -344,7 +352,7 @@ export function InfographicDirectionsScreen() {
    * makes the count say nothing.
    */
   const sectionNeedsYou = (section: PlanSectionId) =>
-    section === "sources" ? !hasGrounding || sourcesUnusable : section === "format" ? posterUnset : false;
+    section === "sources" ? !hasGrounding || sourcesUnusable : section === "format" ? posterUnset : section === "logo" ? brandMarkMissing : false;
 
   /* References are always optional: a page blocked for want of a mood board
      is a plan refusing to start over a nice-to-have. */
@@ -383,15 +391,17 @@ export function InfographicDirectionsScreen() {
                   ? `${congress?.acronym} accepts more than one size. Pick the one you are printing.`
                   : "A poster takes its size, delivery and branding rules from the congress it is for.",
           }
-        : null;
+        : brandMarkMissing
+          ? { section: "logo", title: "Add your logo to continue", detail: "Branded content carries a logo, and your brand kit has none yet. Add one in Brand Mark." }
+          : null;
 
   /* Verification happens on Confirm, not on arrival — and a failure sends you
      back to the offending section with everything else still Confirmed. */
   /* What the bar reports: a block found on Confirm, or — for a poster — the
      congress still to choose, said before anyone clicks into it. */
   const barBlock =
-    (foundBlock && !(foundBlock.section === "format" && !posterUnset) ? foundBlock : null) ??
-    (posterUnset ? planBlock : null);
+    (foundBlock && !(foundBlock.section === "format" && !posterUnset) && !(foundBlock.section === "logo" && !brandMarkMissing) ? foundBlock : null) ??
+    (posterUnset || brandMarkMissing ? planBlock : null);
 
   const handleConfirmPlan = () => {
     if (verifyingSources) return;
@@ -402,7 +412,7 @@ export function InfographicDirectionsScreen() {
       const unusable = sourcesWillFail;
       if (unusable) setSourcesUnusable(true);
 
-      const block = !hasGrounding || unusable ? "sources" : posterUnset ? "format" : null;
+      const block = !hasGrounding || unusable ? "sources" : posterUnset ? "format" : brandMarkMissing ? "logo" : null;
 
       if (block) {
         setFoundBlock(planBlock);
@@ -434,7 +444,7 @@ export function InfographicDirectionsScreen() {
   >([]);
   const [packshots, setPackshots] = useState<
     Array<{ id: string; name: string; url: string; note?: string; variation?: string }>
-  >([
+  >(() => !demo || unbrandedProject ? [] : [
     {
       id: "packshot-1",
       name: `${brandName}_Autoinjector_3D_Packshot.png`,
@@ -894,11 +904,16 @@ export function InfographicDirectionsScreen() {
                     summary={
                       brandNotes.noLogo && congress
                         ? `No logo · not allowed by ${congress.acronym}`
-                        : logoMark.position === "none"
-                          ? "No logo. The asset ships unbranded"
-                          : `${LOGO_CORNERS.find((c) => c.id === logoMark.position)?.label} · ${logoMark.name}`
+                        : unbrandedProject
+                          && kitLogoEmpty
+                          ? "Optional. Your brand kit has no logo yet"
+                          : brandMarkMissing
+                            ? "Your brand kit has no logo yet"
+                            : logoMark.position === "none"
+                              ? "No logo. The asset ships unbranded"
+                              : `${LOGO_CORNERS.find((c) => c.id === logoMark.position)?.label} · ${logoMark.name}`
                     }
-                    state={planState(sectionNeedsYou("logo"), sectionOptional("logo"))}
+                    state={planState(sectionNeedsYou("logo"), sectionOptional("logo") || unbrandedProject)}
                     source={brandNotes.noLogo ? "from congress" : logoMark.source === "brand-kit" ? "from brand kit" : "replaced"}
                     open={openSection === "logo"}
                     onToggle={() => setOpenSection(openSection === "logo" ? null : "logo")}
@@ -1290,7 +1305,7 @@ export function InfographicDirectionsScreen() {
               description={
                 barBlock && currentStep === "brief" && !verifyingSources
                   ? barBlock.detail
-                  : "Grounded against 214 approved claims"
+                  : `Grounded against ${claimsBasis}`
               }
               action={
                 <Button
@@ -1391,7 +1406,7 @@ export function InfographicDirectionsScreen() {
                       Plan ready
                     </div>
                     <div className="text-micro text-ink-3 truncate">
-                      Grounded against 214 approved claims
+                      Grounded against {claimsBasis}
                     </div>
                   </div>
                 </div>

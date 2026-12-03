@@ -6,6 +6,8 @@ import { cdcDisease } from "@/features/workspace/ad-options";
 import { useTherapyLibraryStore } from "@/features/therapy-library/therapy-library-store";
 import { useProductLibraryStore } from "@/features/product-library/product-library-store";
 import type { LibraryProduct } from "@/features/product-library/product-library-types";
+import { useSettingsStore } from "@/features/settings/settings-store";
+import { isSeededWorkspace } from "@/features/settings/demo-seed";
 
 /**
  * One catalogue of brands, for the studio and the Product Library alike.
@@ -41,10 +43,12 @@ function fromProduct(product: LibraryProduct): BrandItem {
 /** Every brand, library first, deduped by id. */
 export function useBrandCatalogue(): BrandItem[] {
   const products = useProductLibraryStore((s) => s.products);
+  /* The studio-only samples belong to the seeded demo; a new account has only what it adds. */
+  const seeded = isSeededWorkspace(useSettingsStore((s) => s.workspaceId));
   return useMemo(() => {
     const merged: BrandItem[] = products.map(fromProduct);
     const seen = new Set(merged.map((b) => b.id));
-    for (const brand of INITIAL_BRANDS) {
+    for (const brand of seeded ? INITIAL_BRANDS : []) {
       if (seen.has(brand.id)) continue;
       merged.push(brand);
       seen.add(brand.id);
@@ -55,7 +59,7 @@ export function useBrandCatalogue(): BrandItem[] {
       const seeded = INITIAL_BRANDS.find((b) => b.id === brand.id);
       return seeded ? { ...brand, ...seeded } : brand;
     });
-  }, [products]);
+  }, [products, seeded]);
 }
 
 export function filterBrands(brands: BrandItem[], query: string): BrandItem[] {

@@ -8,7 +8,6 @@ import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { BrandDossierModal } from "@/features/workspace/brand-dossier-modal";
 import { StartingPointCard, type StartingPointExample } from "@/features/workspace/starting-point-card";
 import { CreateTile } from "@/components/patterns/create-tile";
-import { requireClient } from "@/features/workspace/client-picker";
 import { AD_KIND_PRESETS, type AdKind } from "@/features/workspace/ad-options";
 
 /**
@@ -103,7 +102,7 @@ export function AdsModeScreen() {
       <PageHeading
         title="Create Ads"
         description="Grounded in your verified label claims, ready for every platform."
-        actions={<Button onClick={() => requireClient(() => handleSelect("scratch"))}><Plus className="size-4" />New Ad</Button>}
+        actions={<Button onClick={() => handleSelect("scratch")}><Plus className="size-4" />New Ad</Button>}
       />
 
       <div className="grid grid-cols-1 gap-5 pt-1 sm:grid-cols-2 lg:grid-cols-3">
@@ -111,7 +110,7 @@ export function AdsModeScreen() {
           title="Create From Scratch"
           subtitle="A blank brief and your own direction, grounded in the same approved claims."
           delayMs={80}
-          onSelect={() => requireClient(() => handleSelect("scratch"))}
+          onSelect={() => handleSelect("scratch")}
         />
         {STARTING_POINTS.map((point, i) => (
           <StartingPointCard

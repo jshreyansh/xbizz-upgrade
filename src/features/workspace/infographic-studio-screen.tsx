@@ -1,5 +1,6 @@
 "use client";
 
+import { useMyName } from "@/features/settings/settings-store";
 import { ProjectMenu, ProjectTitle } from "@/features/workspace/project-title";
 import { useState, useMemo, useRef, useEffect } from "react";
 import { useRouter } from "next/navigation";
@@ -390,6 +391,7 @@ function evidencePage(n: number): InfographicPageData {
 }
 
 export function InfographicStudioScreen() {
+  const myName = useMyName();
   const router = useRouter();
   const exit = useProjectExit();
   const {
@@ -459,12 +461,13 @@ export function InfographicStudioScreen() {
   // Stamped in the effect, not during render: Date.now() in a render body is
   // an impure read, and the clock should start when the studio mounts anyway.
   const genStartRef = useRef(0);
-  /* A restored document was fully drawn before its review started. */
-  const [genElapsed, setGenElapsed] = useState(openedForMlr ? ART_LAST : 0);
+  /* A restored document was fully drawn before its review started, so Edit opens it drawn. */
+  const restored = openedForMlr || openedForReview;
+  const [genElapsed, setGenElapsed] = useState(restored ? ART_LAST : 0);
 
   useEffect(() => {
     if (studioMode === "opening") return;
-    genStartRef.current = Date.now() - (openedForMlr ? ART_LAST : 0);
+    genStartRef.current = Date.now() - (restored ? ART_LAST : 0);
     const tick = setInterval(() => {
       const elapsed = Date.now() - genStartRef.current;
       setGenElapsed(elapsed);
@@ -1721,7 +1724,7 @@ export function InfographicStudioScreen() {
                 publishedCount={publishedCount}
                 sessionStart={sessionStart}
                 editCount={undoStack.length}
-                author="Maya Kapoor"
+                author={myName}
                 preview={docPreview}
                 onRestore={(v) => {
                   showToast(`Restored ${v.label}`);

@@ -1,7 +1,8 @@
 "use client";
 
 import { Suspense, useMemo } from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useProductRouteId } from "@/features/product-library/use-product-route-id";
 import { BackLink } from "@/components/patterns/back-link";
 import { AppShell } from "@/features/workspace/app-shell";
 import { ProductDetailScreen, TAB_IDS, type Tab } from "@/features/product-library/product-detail-screen";
@@ -13,7 +14,7 @@ import { buildProductDetail } from "@/features/product-library/mock-product-deta
 // store — a server component reading the static PRODUCTS array would 404 on
 // every brand created this session.
 function ProductDetailInner() {
-  const { id } = useParams<{ id: string }>();
+  const id = useProductRouteId();
   const searchParams = useSearchParams();
   const product = useProductLibraryStore((s) => s.products.find((p) => p.id === id));
   const detail = useMemo(() => (product ? buildProductDetail(product) : null), [product]);

@@ -1,5 +1,6 @@
 "use client";
 
+import { productPath } from "@/features/product-library/product-path";
 import { useRouter } from "next/navigation";
 import { ListChecks } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -37,11 +38,11 @@ export function DossierDetailScreen({
   const s = DOSSIER_STATUS_STYLE[entry.status];
   const HeadIcon = DOSSIER_TYPE_ICON[activeType];
 
-  const goToDossier = (type: DossierTypeName) => router.push(`/product-library/${product.id}/dossier/${type}`);
+  const goToDossier = (type: DossierTypeName) => router.push(productPath(product.id, type));
 
   return (
     <div className="page-enter space-y-6">
-      <BackLink href={`/product-library/${product.id}`}>{product.name}</BackLink>
+      <BackLink href={productPath(product.id)}>{product.name}</BackLink>
 
       {/* Header */}
       <div className="flex flex-wrap items-center gap-4 rounded-panel border border-hair bg-card p-5 shadow-hair">

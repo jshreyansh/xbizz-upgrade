@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { LOGO_CORNERS } from "@/features/workspace/logo-watermark";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
+import { useSettingsStore } from "@/features/settings/settings-store";
+import { useRouter } from "next/navigation";
 import { INITIAL_HCP_SPECIALITIES } from "@/features/workspace/brand-modal-data";
 import type { Audience } from "@/types/content";
 
@@ -339,12 +341,76 @@ export function FormatChoices({
  * The brand mark, as both plans ask about it: the artwork, and its corner.
  * The corner is a decision row like every other, closed until changed.
  */
+/**
+ * Whether a branded project still needs its logo: it takes the mark from the
+ * brand kit, and the kit has none yet (a new account). Unbranded projects
+ * carry no mark, so they never need one.
+ */
+export function useBrandMarkMissing(): boolean {
+  const unbranded = useWorkspaceStore((s) => s.unbrandedProject);
+  return useKitLogoEmpty() && !unbranded;
+}
+
+/** The plan takes its mark from the kit, and the kit has no logo to give. */
+export function useKitLogoEmpty(): boolean {
+  const logoMark = useWorkspaceStore((s) => s.logoMark);
+  const kitHasLogo = useSettingsStore((s) => Object.keys(s.brandKit.logos).length > 0);
+  return logoMark.position !== "none" && logoMark.source === "brand-kit" && !kitHasLogo;
+}
+
+/** The kit's mark, named for the organisation that owns it. */
+function useKitMarkName(): string {
+  return `${useSettingsStore((s) => s.orgName)} · primary mark`;
+}
+
+const ASSET_NOUN = { scene: "video", page: "document", ad: "ad", email: "email" } as const;
+
 export function BrandMarkContent({ unit }: { unit: "scene" | "page" | "ad" | "email" }) {
   const logoMark = useWorkspaceStore((s) => s.logoMark);
   const setLogoMark = useWorkspaceStore((s) => s.setLogoMark);
   const [editing, setEditing] = useState(false);
   const uploadRef = useRef<HTMLInputElement>(null);
   const corner = LOGO_CORNERS.find((c) => c.id === logoMark.position) ?? LOGO_CORNERS[0];
+  const missing = useBrandMarkMissing();
+  const kitEmpty = useKitLogoEmpty();
+  const unbranded = useWorkspaceStore((s) => s.unbrandedProject);
+  const kitMarkName = useKitMarkName();
+  const router = useRouter();
+  const orgName = useSettingsStore((s) => s.orgName);
+
+  /* No logo in the kit yet: a branded asset can't go out without one. */
+  /* An unbranded project may still carry the company's mark, so it gets the same card, marked optional. */
+  if (missing || kitEmpty) {
+    return (
+      <div className="space-y-2">
+        <div className={cn("rounded-control border border-dashed p-3.5", missing ? "border-brand/40 bg-tint" : "border-hair-2 bg-canvas")}>
+          <div className="text-body font-bold text-ink">{missing ? "Add your logo to continue" : "No logo in your brand kit yet"}</div>
+          <p className="mt-0.5 text-label text-ink-3">
+            {missing
+              ? <>Branded content carries a logo, and your brand kit has none yet. Add it to the kit once and every project uses it, or upload one just for this project.</>
+              : <>Unbranded content doesn&apos;t need a mark. Add {orgName}&apos;s logo if you want it on this {ASSET_NOUN[unit]}, or leave it off.</>}
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button size="sm" variant={missing ? "primary" : "secondary"} onClick={() => router.push("/settings/brand-kit")}>Add to Brand Kit</Button>
+            <Button size="sm" variant="secondary" onClick={() => uploadRef.current?.click()}>Upload for This Project</Button>
+            {unbranded && <Button size="sm" variant="ghost" onClick={() => setLogoMark({ position: "none" })}>Leave It Off</Button>}
+          </div>
+        </div>
+        <input
+          ref={uploadRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            setLogoMark({ source: "custom", name: file.name });
+            e.target.value = "";
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-2">
@@ -353,11 +419,11 @@ export function BrandMarkContent({ unit }: { unit: "scene" | "page" | "ad" | "em
         <span className="grid h-11 w-[112px] shrink-0 place-items-center rounded-control border border-hair-2 bg-card">
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden className="size-4 rounded-[3px] bg-[linear-gradient(135deg,#fd4816_0%,#b82f0c_100%)]" />
-            <span className="text-body font-[850] tracking-tight text-ink">Meridian</span>
+            <span className="text-body font-[850] tracking-tight text-ink">{orgName.split(" ")[0]}</span>
           </span>
         </span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-body font-bold text-ink">{logoMark.name}</div>
+          <div className="truncate text-body font-bold text-ink">{logoMark.source === "brand-kit" ? kitMarkName : logoMark.name}</div>
           <p className="mt-0.5 text-label text-ink-3">
             {logoMark.source === "brand-kit"
               ? "Pulled from your brand kit. Size and clear space follow the kit's rule, shown, not set."
@@ -374,7 +440,7 @@ export function BrandMarkContent({ unit }: { unit: "scene" | "page" | "ad" | "em
         {logoMark.source === "custom" && (
           <button
             type="button"
-            onClick={() => setLogoMark({ source: "brand-kit", name: "Meridian Therapeutics · primary mark" })}
+            onClick={() => setLogoMark({ source: "brand-kit", name: kitMarkName })}
             className="shrink-0 cursor-pointer text-label font-bold text-brand hover:underline"
           >
             Use Brand Kit

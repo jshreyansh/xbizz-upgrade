@@ -26,6 +26,7 @@ import {
   Package,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useRouter } from "next/navigation";
 import { useEmailStore } from "@/features/workspace/email-store";
 import { EmailAboutFields } from "@/features/workspace/email-about-fields";
 import { EMAIL_AUDIENCES, EMAIL_PURPOSES, approvedPieces, emailSamplePrompts, suggestedPiece, type EmailAudience } from "@/features/workspace/email-options";
@@ -268,6 +269,7 @@ interface BrandDossierModalProps {
 }
 
 export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossierModalProps) {
+  const router = useRouter();
   const assetType = useWorkspaceStore((s) => s.assetType);
   const setSourcePayload = useWorkspaceStore((s) => s.setSourcePayload);
   const setSourceType = useWorkspaceStore((s) => s.setSourceType);
@@ -722,6 +724,8 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
       setFormatStore("9:16");
     }
     
+    /* Therapy-grounded work names no product, so it carries no brand mark. */
+    useWorkspaceStore.setState({ unbrandedProject: sourceMode === "disease" });
     setView("create");
     setVideoSubStage("intake");
     onClose();
@@ -1474,6 +1478,14 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
                             <PickEmpty title={brandSearch.trim() ? <>No verified product matching &quot;{brandSearch}&quot;</> : <>No verified products yet</>}>
                               Only products with a verified dossier can ground an asset. Add or verify one in the
                               Product Library, and it will appear here.
+                              {/* The way out for a new account: it has no products yet. */}
+                              {!brandSearch.trim() && (
+                                <div className="mt-3">
+                                  <Button size="sm" onClick={() => { onClose(); router.push("/product-library"); }}>
+                                    Go to Product Library
+                                  </Button>
+                                </div>
+                              )}
                             </PickEmpty>
                           )}
                         </PickList>

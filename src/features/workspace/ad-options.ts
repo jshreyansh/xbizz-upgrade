@@ -166,8 +166,8 @@ export interface BannerSize {
 }
 
 export const BANNER_SIZES: BannerSize[] = [
-  { id: "300x250", name: "Medium Rectangle", w: 300, h: 250, ratio: "6:5", device: "Desktop and mobile", animates: true, standard: true },
   { id: "728x90", name: "Leaderboard", w: 728, h: 90, ratio: "8:1", device: "Desktop", animates: true, standard: true },
+  { id: "300x250", name: "Medium Rectangle", w: 300, h: 250, ratio: "6:5", device: "Desktop and mobile", animates: true, standard: true },
   { id: "300x600", name: "Half Page", w: 300, h: 600, ratio: "1:2", device: "Desktop", animates: true, standard: true },
   { id: "160x600", name: "Wide Skyscraper", w: 160, h: 600, ratio: "4:15", device: "Desktop", animates: true, standard: true },
   { id: "320x50", name: "Mobile Banner", w: 320, h: 50, ratio: "32:5", device: "Mobile", animates: false, standard: true },

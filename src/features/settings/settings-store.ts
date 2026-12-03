@@ -1,8 +1,13 @@
 "use client";
 
+import { isSeededWorkspace } from "@/features/settings/demo-seed";
+import { planCredits, type Billing, type PlanId } from "@/features/billing/pricing";
+
 import { create } from "zustand";
 import { useProductLibraryStore } from "@/features/product-library/product-library-store";
 import { useTherapyLibraryStore } from "@/features/therapy-library/therapy-library-store";
+import { useCharactersStore } from "@/features/content-library/characters-store";
+import { useVoicesStore } from "@/features/content-library/voices-store";
 import {
   ROLE_PERMISSIONS, DEFAULT_ROLES, emailDomain, rolePermissions, setLevel, fromSpec, type RoleDef, type AreaId, type LevelId,
   type ApprovalChain, type BrandKit, type IntegrationLog, type IntegrationStatus,
@@ -151,9 +156,21 @@ export const SEED_WORKSPACE_ID = "ws_velmora_7f3a91";
 const SLICE_KEYS = [
   "workspaceName", "region", "therapyAreas", "markets", "workspaceId", "brandKit",
   "members", "invites", "joinRequests", "roles", "chains", "expiryWarnDays", "autoArchive",
-  "planName", "renewsOn", "creditBalance", "usage", "topUps", "invoices", "pronunciations", "topUpRequests", "client",
+  "pronunciations", "client",
 ] as const;
+
+/* The plan and its credits belong to the organisation: every workspace in it
+   spends from one balance, and one bill covers them all. */
+const BILLING_KEYS = ["planName", "renewsOn", "creditBalance", "usage", "topUps", "invoices", "topUpRequests"] as const;
 export type WorkspaceSlice = Pick<SettingsState, (typeof SLICE_KEYS)[number]>;
+
+/** Moves every store that keeps things per workspace from one workspace to another. */
+function switchWorkspaceStores(from: string, to: string) {
+  useProductLibraryStore.getState().switchWorkspace(from, to);
+  useTherapyLibraryStore.getState().switchWorkspace(from, to);
+  useCharactersStore.getState().switchWorkspace(from, to);
+  useVoicesStore.getState().switchWorkspace(from, to);
+}
 
 const pickSlice = (s: SettingsState): WorkspaceSlice =>
   Object.fromEntries(SLICE_KEYS.map((k) => [k, s[k]])) as WorkspaceSlice;
@@ -164,11 +181,19 @@ const EMPTY_KIT: BrandKit = {
   colors: { primary: "#1f2937", accent: "#475569", callout: "#f1f5f9", text: "#0a0d14" },
 };
 
+export interface NewAccountInput {
+  firstName: string;
+  lastName: string;
+  email: string;
+  /** A first guess (from the email's domain) until onboarding asks what the account is for. */
+  orgName: string;
+  workspaceName: string;
+}
+
 export interface WorkspaceSummary {
   id: string;
   name: string;
   memberCount: number;
-  creditBalance: number;
   archived: boolean;
   current: boolean;
   /** The person's member row there, if they are in it. */
@@ -210,21 +235,38 @@ const EU_WORKSPACE: WorkspaceSlice = {
   chains: [{ memberId: "m7", stages: [{ id: "eu1", name: "Medical review", role: "Medical reviewer", narrowTo: { kind: "anyone" } }] }],
   expiryWarnDays: 30,
   autoArchive: true,
-  planName: "Enterprise",
-  renewsOn: "1 Oct 2026",
-  creditBalance: 12000,
-  usage: [],
-  topUps: [{ id: "k-eu1", at: "3 Oct 2026", amount: "$15,000.00", credits: 12000, purchasedBy: "Maya Kapoor", reference: "TXN-90118", status: "paid" }],
-  invoices: [],
   pronunciations: [],
-  topUpRequests: [],
 };
 
 /* ── A second account: an agency, so the agency side can be seen and tried ── */
 
+/* Organisation settings outside billing that belong to the account too: how
+   it pays, and what it has connected. */
+const ORG_KEYS = [
+  "paymentMethod", "taxId", "billingAddress", "promoDismissed",
+  "integrationStatus", "veevaLogs", "teamsLogs", "veevaDirection", "teamsAgentEmail", "teamsChannels", "teamsAllowDm", "imessageNumber",
+] as const;
+
+/** What the seeded demo accounts share: paying by card, Veeva and Teams connected. */
+const SEED_ORG: Pick<SettingsState, (typeof ORG_KEYS)[number]> = {
+  paymentMethod: { brand: "Visa", last4: "6411", expiry: "09 / 2028" },
+  taxId: "US-EIN 84-3921047",
+  billingAddress: "500 Harrison St, San Francisco, CA 94105",
+  promoDismissed: false,
+  integrationStatus: { veeva: "connected", teams: "connected", imessage: "not-connected" },
+  veevaLogs: VEEVA_LOGS,
+  teamsLogs: TEAMS_LOGS,
+  veevaDirection: "both",
+  teamsAgentEmail: "swishx-agent@velmora.com",
+  teamsChannels: CHANNELS,
+  teamsAllowDm: true,
+  imessageNumber: "",
+};
+
 /** What makes up a whole account: its organisation fields and its current workspace. */
 const ACCOUNT_KEYS = [
-  "accountType", "sector", "orgName", "allowedDomains", "orgAdminIds", "archivedWorkspaceIds", "stash", "legalEntity", ...SLICE_KEYS,
+  "accountType", "sector", "useCase", "heardFrom", "plan", "orgName", "allowedDomains", "orgAdminIds", "archivedWorkspaceIds", "stash", "legalEntity",
+  ...BILLING_KEYS, ...ORG_KEYS, ...SLICE_KEYS,
 ] as const;
 export type AccountSnapshot = Pick<SettingsState, (typeof ACCOUNT_KEYS)[number]>;
 
@@ -235,6 +277,8 @@ export type AccountSnapshot = Pick<SettingsState, (typeof ACCOUNT_KEYS)[number]>
  * Siva can open as an agency admin.
  */
 export const AGENCY_ACCOUNT_ID = "acct_brightwave";
+/** The seeded life sciences company, the account the prototype opens on. */
+export const SEED_ACCOUNT_ID = "acct_velmora";
 /* Brightwave's second client workspace. */
 const CORVANE_WORKSPACE: WorkspaceSlice = {
   workspaceName: "Corvane Oncology",
@@ -259,14 +303,7 @@ const CORVANE_WORKSPACE: WorkspaceSlice = {
   chains: [],
   expiryWarnDays: 30,
   autoArchive: true,
-  planName: "Agency",
-  renewsOn: "1 Dec 2026",
-  creditBalance: 800,
-  usage: [],
-  topUps: [],
-  invoices: [],
   pronunciations: [],
-  topUpRequests: [],
 };
 const AGENCY_ACCOUNT: AccountSnapshot = {
   accountType: "agency",
@@ -318,6 +355,7 @@ const AGENCY_ACCOUNT: AccountSnapshot = {
   invoices: [],
   pronunciations: [],
   topUpRequests: [],
+  ...SEED_ORG,
 };
 
 const pickAccount = (s: SettingsState): AccountSnapshot =>
@@ -334,21 +372,41 @@ interface SettingsState {
 
   // 0 — organisation
   /**
-   * What the account is, chosen once at sign-up and locked. A life sciences
-   * company is two tiers: the organisation, and a workspace per brand or
-   * market. An agency is one: the agency itself, with no workspaces to
-   * switch between.
+   * What the account is: a life sciences company or an agency, answered in
+   * onboarding after sign-up. An organisation admin can change it later in
+   * Settings, as a solo account grows into a team or an organisation.
    */
   accountType: AccountType;
   sector?: Sector;
-  /** Locks the type in, and adds the starting credits that come with it. */
-  confirmAccountType: (type: AccountType, sector?: Sector) => void;
+  setAccountType: (type: AccountType, sector?: Sector) => void;
+  /** What the person said SwishX is for, in onboarding. "personal" is a life sciences account with no sector. */
+  useCase?: UseCase;
+  /** Where they heard about SwishX, from onboarding. */
+  heardFrom?: string;
+  /** The plan chosen in the pricing pop-up; closing it is the Free plan. */
+  plan?: { id: PlanId; billing: Billing };
+  /** A new account's first visit: the questions, then pricing. Cleared once both are done. */
+  onboarding: "welcome" | "questions" | "pricing" | null;
+  /** Onboarding step one: what the account is for, and the organisation's name. Personal use carries the person's name. */
+  answerUse: (answer: { useCase: UseCase; sector?: Sector; orgName?: string }) => void;
+  /** Onboarding step two, which may be skipped; then pricing. */
+  finishQuestions: (answers: { heardFrom?: string }) => void;
+  /** Starts the chosen plan with its credits, and ends onboarding. */
+  choosePlan: (id: PlanId, billing: Billing) => void;
+  /** Person id to the workspace they last used, so signing in lands there. */
+  lastWorkspace: Record<string, string>;
   /** Prototype: the account on screen, and the others to switch to. */
   accountId: string;
   otherAccounts: Record<string, AccountSnapshot>;
   switchAccount: (id: string) => void;
   /** Opens whichever account owns this email's domain, if it isn't the one on screen. */
   switchAccountForEmail: (email: string) => void;
+  /**
+   * Sign-up: a brand-new organisation with one empty workspace, the person
+   * who signed up its only member and admin. The account on screen is kept
+   * in otherAccounts, so the seeded demo still signs in as before.
+   */
+  startNewAccount: (input: NewAccountInput) => void;
   orgName: string;
   allowedDomains: string[];
   /** Person ids. Organisation admins create, rename and archive workspaces and can open any of them. */
@@ -491,7 +549,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   accountType: "lifesciences",
   sector: "Pharma",
   setClient: (client) => set({ client }),
-  accountId: "acct_velmora",
+  accountId: SEED_ACCOUNT_ID,
   otherAccounts: { [AGENCY_ACCOUNT_ID]: AGENCY_ACCOUNT },
   switchAccount: (id) => {
     const s = get();
@@ -499,24 +557,87 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     if (!target || id === s.accountId) return;
     const otherAccounts = { ...s.otherAccounts, [s.accountId]: pickAccount(s) };
     delete otherAccounts[id];
-    useProductLibraryStore.getState().switchWorkspace(s.workspaceId, target.workspaceId);
-    useTherapyLibraryStore.getState().switchWorkspace(s.workspaceId, target.workspaceId);
+    switchWorkspaceStores(s.workspaceId, target.workspaceId);
     const me = target.members.find((m) => m.id === s.currentUserId && m.status === "active") ?? target.members[0];
     set({ ...target, accountId: id, otherAccounts, currentUserId: me.id, signedInId: me.id, isAdmin: me.permissions.includes("admin") });
   },
   switchAccountForEmail: (email) => {
     const s = get();
     const domain = emailDomain(email);
+    /* swishx.com is shared by the seeded accounts: from an account made at sign-up, it goes back to the demo. */
+    if (domain === "swishx.com" && !s.allowedDomains.includes(domain) && s.otherAccounts[SEED_ACCOUNT_ID]) {
+      get().switchAccount(SEED_ACCOUNT_ID);
+      return;
+    }
     if (s.allowedDomains.includes(domain) && domain !== "swishx.com") return;
     const owner = Object.entries(s.otherAccounts).find(([, a]) => a.allowedDomains.includes(domain) && domain !== "swishx.com");
     if (owner) get().switchAccount(owner[0]);
   },
-  confirmAccountType: (accountType, sector) =>
+  startNewAccount: (input) => {
+    const s = get();
+    const name = `${input.firstName} ${input.lastName}`.trim();
+    const accountId = `acct_${uid()}`;
+    const workspaceId = `ws_${input.workspaceName.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 18)}_${uid().slice(0, 4)}`;
+    const roles = DEFAULT_ROLES.map((r) => ({ ...r, permissions: [...r.permissions] }));
+    const me: Member = {
+      id: `u${uid()}`, name, email: input.email, role: "Workspace admin", seniority: "Director",
+      permissions: rolePermissions(roles, "Workspace admin"), status: "active", lastActive: "Online now",
+    };
+    /* The account on screen waits, whole, like switchAccount leaves it. */
+    const otherAccounts = { ...s.otherAccounts, [s.accountId]: pickAccount(s) };
+    switchWorkspaceStores(s.workspaceId, workspaceId);
     set({
-      accountType,
-      sector: accountType === "agency" ? undefined : sector,
-      creditBalance: STARTING_CREDITS[accountType],
-    }),
+      accountId, otherAccounts,
+      /* Organisation */
+      /* Asked over the home page, after the welcome. */
+      useCase: undefined,
+      heardFrom: undefined,
+      accountType: "lifesciences",
+      sector: undefined,
+      orgName: input.orgName,
+      legalEntity: input.orgName,
+      allowedDomains: [emailDomain(input.email)],
+      orgAdminIds: [me.id],
+      archivedWorkspaceIds: [],
+      stash: {},
+      /* Its one workspace, empty: no brand kit, products, team or chains yet. */
+      workspaceName: input.workspaceName,
+      client: undefined,
+      region: "United States",
+      markets: ["United States · FDA"],
+      therapyAreas: [],
+      workspaceId,
+      brandKit: EMPTY_KIT,
+      members: [me], invites: [], joinRequests: [], roles, chains: [],
+      expiryWarnDays: 30, autoArchive: true, pronunciations: [],
+      /* No credits until a plan is chosen; closing pricing is the Free plan. */
+      plan: undefined, planName: "Free", renewsOn: "", creditBalance: 0,
+      usage: [], topUps: [], invoices: [], topUpRequests: [],
+      paymentMethod: null, taxId: "", billingAddress: "", promoDismissed: false,
+      integrationStatus: { veeva: "not-connected", teams: "not-connected", imessage: "not-connected" },
+      veevaLogs: [], teamsLogs: [], veevaDirection: "both", teamsAgentEmail: "", teamsChannels: [], teamsAllowDm: true, imessageNumber: "",
+      onboarding: "welcome",
+      /* The person */
+      currentUserId: me.id, signedInId: me.id, isAdmin: true,
+      firstName: input.firstName, lastName: input.lastName, email: input.email, phone: "",
+      lastWorkspace: { ...s.lastWorkspace, [me.id]: workspaceId },
+    });
+  },
+  setAccountType: (accountType, sector) => set({ accountType, sector: accountType === "agency" ? undefined : sector }),
+  onboarding: null,
+  answerUse: ({ useCase, sector, orgName }) => set((s) => {
+    const name = useCase === "personal" ? `${s.firstName} ${s.lastName}`.trim() : orgName?.trim() || s.orgName;
+    return {
+      useCase,
+      accountType: useCase === "agency" ? "agency" : "lifesciences",
+      sector: useCase === "company" ? sector : undefined,
+      orgName: name,
+      legalEntity: name,
+    };
+  }),
+  finishQuestions: ({ heardFrom }) => set({ heardFrom, onboarding: "pricing" }),
+  choosePlan: (id, billing) => set({ plan: { id, billing }, creditBalance: planCredits(id, billing), onboarding: null }),
+  lastWorkspace: {},
   orgName: "Velmora Therapeutics",
   allowedDomains: ["velmora.com", "swishx.com"],
   orgAdminIds: ["m0"],
@@ -543,9 +664,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     if (!me) return;
     const stash = { ...s.stash, [s.workspaceId]: pickSlice(s) };
     delete stash[id];
-    useProductLibraryStore.getState().switchWorkspace(s.workspaceId, id);
-    useTherapyLibraryStore.getState().switchWorkspace(s.workspaceId, id);
-    set({ ...target, stash, isAdmin: me.permissions.includes("admin") });
+    switchWorkspaceStores(s.workspaceId, id);
+    const slice = Object.fromEntries(SLICE_KEYS.map((k) => [k, target[k]])) as WorkspaceSlice;
+    set({ ...slice, stash, isAdmin: me.permissions.includes("admin"), lastWorkspace: { ...s.lastWorkspace, [s.currentUserId]: id } });
   },
   joinWorkspaceAsAdmin: (id) => {
     const s = get();
@@ -595,9 +716,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       brandKit: input.copyBrandKit ? s.brandKit : EMPTY_KIT,
       members, invites, joinRequests: [], roles, chains: [],
       expiryWarnDays: 30, autoArchive: true,
-      planName: s.planName, renewsOn: s.renewsOn,
-      /* Credits are per workspace: a new one starts empty and is topped up in its own Billing. */
-      creditBalance: 0, usage: [], topUps: [], invoices: [], pronunciations: [], topUpRequests: [],
+      /* No credits of its own: it spends from the organisation's balance. */
+      pronunciations: [],
     };
     set({ stash: { ...s.stash, [id]: slice } });
     useProductLibraryStore.getState().ensureWorkspace(id);
@@ -800,7 +920,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   signInAs: (personId, preferredWorkspace) => {
     const s = get();
     const mine = listWorkspaces(s, personId).filter((w) => w.me && !w.archived);
-    const target = mine.find((w) => w.id === preferredWorkspace) ?? mine.find((w) => w.current) ?? mine[0];
+    /* Lands where they last worked, unless told otherwise. */
+    const target = mine.find((w) => w.id === (preferredWorkspace ?? s.lastWorkspace[personId])) ?? mine.find((w) => w.current) ?? mine[0];
     if (!target) return;
     set({ signedInId: personId });
     if (target.current) { get().setCurrentUser(personId); return; }
@@ -837,14 +958,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   })),
   setExpiry: (expiryWarnDays, autoArchive) => set({ expiryWarnDays, autoArchive }),
 
-  integrationStatus: { veeva: "connected", teams: "connected", imessage: "not-connected" },
-  veevaLogs: VEEVA_LOGS,
-  teamsLogs: TEAMS_LOGS,
-  veevaDirection: "both",
-  teamsAgentEmail: "swishx-agent@velmora.com",
-  teamsChannels: CHANNELS,
-  teamsAllowDm: true,
-  imessageNumber: "",
+  ...SEED_ORG,
   setIntegrationStatus: (id, st) => set((s) => ({ integrationStatus: { ...s.integrationStatus, [id]: st } })),
   setVeevaDirection: (veevaDirection) => set({ veevaDirection }),
   setTeamsAgentEmail: (teamsAgentEmail) => set({ teamsAgentEmail }),
@@ -869,13 +983,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   planName: "Enterprise",
   renewsOn: "1 Oct 2026",
   creditBalance: 47500,
-  paymentMethod: { brand: "Visa", last4: "6411", expiry: "09 / 2028" },
-  taxId: "US-EIN 84-3921047",
-  billingAddress: "500 Harrison St, San Francisco, CA 94105",
   usage: USAGE,
   topUps: TOPUPS,
   invoices: INVOICES,
-  promoDismissed: false,
   setPaymentMethod: (paymentMethod) => set({ paymentMethod }),
   setBillingField: (k, v) => set({ [k]: v } as Partial<SettingsState>),
   dismissPromo: () => set({ promoDismissed: true }),
@@ -919,12 +1029,8 @@ export function orgPeople(s: Pick<SettingsState, "members" | "stash">): Member[]
 export type AccountType = "lifesciences" | "agency";
 export type Sector = "Pharma" | "Biotech" | "Medtech";
 
-/* What a new account starts with. */
-export const STARTING_CREDITS: Record<AccountType, number> = { lifesciences: 20000, agency: 2000 };
-/** One credit, in US dollars. 2,000 credits are worth US$2,500. */
-export const CREDIT_PRICE_USD = 1.25;
-export const creditsInUsd = (credits: number) =>
-  `US$${(credits * CREDIT_PRICE_USD).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+/** What SwishX is for, from onboarding: decides the account type and the plan we recommend. */
+export type UseCase = "company" | "agency" | "personal";
 
 /**
  * The words for the account, which differ by type: an agency is the agency;
@@ -954,6 +1060,15 @@ export function listAccounts(s: SettingsState) {
   ];
 }
 
+/** The other accounts this person belongs to, for the switcher: an account made at sign-up sees none of the demo's. */
+export function otherAccountsFor(s: SettingsState, personId = s.signedInId) {
+  return listAccounts(s).filter((a) => {
+    if (a.current) return false;
+    const snap = s.otherAccounts[a.id];
+    return [snap.members, ...Object.values(snap.stash).map((w) => w.members)].some((list) => list.some((m) => m.id === personId));
+  });
+}
+
 /** The organisation's workspaces, the current one first, with this person's place in each. */
 export function listWorkspaces(s: SettingsState, personId = s.currentUserId): WorkspaceSummary[] {
   const all: WorkspaceSlice[] = [pickSlice(s), ...Object.values(s.stash)];
@@ -961,7 +1076,6 @@ export function listWorkspaces(s: SettingsState, personId = s.currentUserId): Wo
     id: w.workspaceId,
     name: w.workspaceName,
     memberCount: w.members.filter((m) => m.status === "active").length,
-    creditBalance: w.creditBalance,
     archived: s.archivedWorkspaceIds.includes(w.workspaceId),
     current: w.workspaceId === s.workspaceId,
     me: w.members.find((m) => m.id === personId && m.status === "active"),
@@ -1001,4 +1115,18 @@ export const DEFAULT_CHAIN_ID = "__default";
 /** A creator's chain: their own if an admin set one (even empty), otherwise the default. */
 export function chainStagesFor(s: Pick<SettingsState, "chains">, memberId: string) {
   return (s.chains.find((c) => c.memberId === memberId) ?? s.chains.find((c) => c.memberId === DEFAULT_CHAIN_ID))?.stages ?? [];
+}
+
+/** The signed-in person's name, for "Saved · <name>" and version authors. */
+export function useMyName(): string {
+  return useSettingsStore((s) => s.members.find((m) => m.id === s.currentUserId)?.name ?? `${s.firstName} ${s.lastName}`.trim());
+}
+
+/**
+ * Whether the workspace on screen is one of the seeded demo's. Studio sample
+ * files, suggested assets and claim counts are the demo's story; a new
+ * account sees what it has really added.
+ */
+export function useIsDemoWorkspace(): boolean {
+  return useSettingsStore((s) => isSeededWorkspace(s.workspaceId));
 }

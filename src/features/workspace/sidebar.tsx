@@ -20,11 +20,13 @@ import {
   BarChart3,
   Settings,
   Mail,
+  Check,
+  ChevronRight,
+  Plus,
 } from "lucide-react";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { PERSONA } from "@/features/workspace/mock-personas";
-import { listAccounts, listWorkspaces } from "@/features/settings/settings-store";
-import { requireClient } from "@/features/workspace/client-picker";
+import { listAccounts, listWorkspaces, otherAccountsFor } from "@/features/settings/settings-store";
 import { CreateWorkspaceModal } from "@/features/settings/workspace-modals";
 import { LogoMark } from "@/components/ui/logo-mark";
 import { usePageSettled } from "@/lib/use-load-gates";
@@ -212,7 +214,7 @@ export function Sidebar() {
   const workspaces = listWorkspaces(settings);
   const accounts = listAccounts(settings);
   const switchAccount = settings.switchAccount;
-  const { orgName, workspaceName, creditBalance, switchWorkspace, joinWorkspaceAsAdmin } = settings;
+  const { workspaceName, creditBalance, switchWorkspace, joinWorkspaceAsAdmin } = settings;
   const isOrgAdmin = settings.orgAdminIds.includes(currentUserId);
   const initials = (me?.name ?? PERSONA.name).replace(/^Dr\.\s*/, "").split(" ").map((p) => p[0]).slice(0, 2).join("");
   const [createFlyoutOpen, setCreateFlyoutOpen] = useState(false);
@@ -471,9 +473,7 @@ export function Sidebar() {
                     <button
                       onClick={() => {
                         if (item.href === "#") return;
-                        /* The libraries hold a client's products and claims: an agency picks its client first, staying where it is. */
-                        if (item.href === "/product-library" || item.href === "/therapy-library" || item.href === "/claims-library") requireClient(() => router.push(item.href));
-                        else router.push(item.href);
+                        router.push(item.href);
                       }}
                       title={collapsed ? item.label : undefined}
                       className={`group flex items-center rounded-control transition-all duration-150 ${
@@ -616,76 +616,90 @@ export function Sidebar() {
                   </div>
                 </div>
 
-                {/* Prototype: the seeded accounts, a life sciences company and an agency, side by side. */}
-                <div className="border-b border-hair py-1.5">
-                  <div className="px-2.5 pb-1 pt-0.5 text-micro font-extrabold uppercase tracking-wider text-ink-4">Accounts</div>
-                  {accounts.map((a) => (
-                    <button
-                      key={a.id}
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        if (a.current) return;
-                        switchAccount(a.id);
-                        router.push("/");
-                      }}
-                      className="flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left hover:bg-black/[0.04]"
-                    >
-                      <span className={`grid size-6 shrink-0 place-items-center rounded-glyph text-caption font-extrabold ${a.current ? "bg-ink text-white" : "bg-subtle text-ink-3"}`}>
-                        {a.name.slice(0, 1)}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className={`block truncate text-body ${a.current ? "font-bold text-ink" : "font-medium text-ink-2"}`}>{a.name}</span>
-                        <span className="block truncate text-caption text-ink-4">{a.type === "agency" ? "Agency Partner" : `Life Sciences · ${a.sector ?? "Pharma"}`}</span>
-                      </span>
-                      {a.current && <span className="text-caption font-bold text-brand">Current</span>}
-                    </button>
-                  ))}
-                </div>
+                {/* The organisation you're in, with its workspaces nested under it, then
+                    the other organisations you belong to. Prototype: the seeded accounts,
+                    a life sciences company and an agency. */}
+                {(() => {
+                  const current = accounts.find((a) => a.current)!;
+                  const others = otherAccountsFor(settings);
+                  const kind = (a: typeof current) => (a.type === "agency" ? "Agency Partner" : `Life Sciences · ${a.sector ?? "Pharma"}`);
+                  const shownWorkspaces = workspaces.filter((w) => !w.archived && (w.me || isOrgAdmin));
+                  return (
+                    <>
+                      <div className="border-b border-hair py-2">
+                        <div className="px-2.5 pb-1.5 text-micro font-extrabold uppercase tracking-wider text-ink-4">Organisation</div>
+                        <div className="flex items-center gap-2.5 px-2.5 py-1">
+                          <span className="grid size-7 shrink-0 place-items-center rounded-glyph bg-ink text-label font-extrabold text-card">{current.name.slice(0, 1)}</span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-body font-bold text-ink">{current.name}</span>
+                            <span className="block truncate text-caption text-ink-4">{kind(current)}</span>
+                          </span>
+                        </div>
 
-                {/* Workspaces: the ones you're in, and for organisation (or agency) admins
-                    the rest, which they can open as workspace admin. */}
-                {(
-                <div className="border-b border-hair py-1.5">
-                  <div className="px-2.5 pb-1 pt-0.5 text-micro font-extrabold uppercase tracking-wider text-ink-4 truncate">
-                    {orgName}
-                  </div>
-                  {workspaces.filter((w) => !w.archived && (w.me || isOrgAdmin)).map((w) => (
-                    <button
-                      key={w.id}
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        if (w.current) return;
-                        if (w.me) switchWorkspace(w.id); else joinWorkspaceAsAdmin(w.id);
-                        router.push("/");
-                      }}
-                      className="flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left hover:bg-black/[0.04]"
-                    >
-                      <span className={`grid size-6 shrink-0 place-items-center rounded-glyph text-caption font-extrabold ${w.current ? "bg-brand text-white" : "bg-subtle text-ink-3"}`}>
-                        {w.name.slice(0, 1)}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className={`block truncate text-body ${w.current ? "font-bold text-ink" : "font-medium text-ink-2"}`}>{w.name}</span>
-                        <span className="block truncate text-caption text-ink-4">
-                          {w.me ? w.me.role : "Not a member · open as workspace admin"}
-                        </span>
-                      </span>
-                      {w.current && <span className="text-caption font-bold text-brand">Current</span>}
-                    </button>
-                  ))}
-                  {isOrgAdmin && (
-                    <button
-                      type="button"
-                      onClick={() => { setMenuOpen(false); setCreatingWorkspace(true); }}
-                      className="flex w-full items-center gap-2 rounded-chip px-2.5 py-1.5 text-left text-body font-semibold text-brand hover:bg-tint"
-                    >
-                      <span className="grid size-6 shrink-0 place-items-center rounded-glyph border border-dashed border-tint-line">+</span>
-                      Create Workspace
-                    </button>
-                  )}
-                </div>
-                )}
+                        {/* Its workspaces, hung off the organisation by a guide line. */}
+                        <div className="ml-[23px] mt-1 border-l border-hair-2 pl-2">
+                          <div className="px-2 pb-1 pt-0.5 text-micro font-bold uppercase tracking-wider text-ink-4">
+                            Workspaces · {shownWorkspaces.length}
+                          </div>
+                          {shownWorkspaces.map((w) => (
+                            <button
+                              key={w.id}
+                              type="button"
+                              aria-current={w.current ? "true" : undefined}
+                              onClick={() => {
+                                setMenuOpen(false);
+                                if (w.current) return;
+                                if (w.me) switchWorkspace(w.id); else joinWorkspaceAsAdmin(w.id);
+                                router.push("/");
+                              }}
+                              className={`flex w-full items-center gap-2 rounded-chip px-2 py-1.5 text-left ${w.current ? "bg-tint" : "hover:bg-black/[0.04]"}`}
+                            >
+                              <span className={`grid size-5 shrink-0 place-items-center rounded-full text-micro font-extrabold ${w.current ? "bg-brand text-card" : "bg-subtle text-ink-3"}`}>
+                                {w.name.slice(0, 1)}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className={`block truncate text-label ${w.current ? "font-bold text-ink" : "font-semibold text-ink-2"}`}>{w.name}</span>
+                                <span className="block truncate text-caption text-ink-4">{w.me ? w.me.role : "Not a member · open as admin"}</span>
+                              </span>
+                              {w.current && <Check className="size-4 shrink-0 text-brand" aria-label="Current workspace" />}
+                            </button>
+                          ))}
+                          {isOrgAdmin && (
+                            <button
+                              type="button"
+                              onClick={() => { setMenuOpen(false); setCreatingWorkspace(true); }}
+                              className="flex w-full items-center gap-2 rounded-chip px-2 py-1.5 text-left text-label font-semibold text-brand hover:bg-tint"
+                            >
+                              <span className="grid size-5 shrink-0 place-items-center rounded-full border border-dashed border-tint-line"><Plus className="size-3" /></span>
+                              Create Workspace
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {others.length > 0 && (
+                        <div className="border-b border-hair py-2">
+                          <div className="px-2.5 pb-1 text-micro font-extrabold uppercase tracking-wider text-ink-4">Switch Organisation</div>
+                          {others.map((a) => (
+                            <button
+                              key={a.id}
+                              type="button"
+                              onClick={() => { setMenuOpen(false); switchAccount(a.id); router.push("/"); }}
+                              className="group flex w-full items-center gap-2.5 rounded-chip px-2.5 py-1.5 text-left hover:bg-black/[0.04]"
+                            >
+                              <span className="grid size-7 shrink-0 place-items-center rounded-glyph bg-subtle text-label font-extrabold text-ink-3">{a.name.slice(0, 1)}</span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-body font-semibold text-ink-2">{a.name}</span>
+                                <span className="block truncate text-caption text-ink-4">{kind(a)}</span>
+                              </span>
+                              <ChevronRight className="size-4 shrink-0 text-ink-4 group-hover:text-ink-2" />
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
 
                 <div className="py-1 space-y-0.5">
                   <button

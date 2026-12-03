@@ -9,16 +9,53 @@ import { Field } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { Stack } from "@/components/ui/stack";
 import { ChipMultiSelect } from "@/components/patterns/chip-multi-select";
-import { useSettingsStore } from "@/features/settings/settings-store";
+import { listWorkspaces, useSettingsStore } from "@/features/settings/settings-store";
+import { PricingModal } from "@/features/billing/pricing-modal";
+import { PLAN_LIMITS, getPlan } from "@/features/billing/pricing";
 import { EmailChips, isEmail } from "@/features/settings/team-modals";
 import { MARKETS, REGIONS, THERAPY_AREAS, DEFAULT_ROLES } from "@/features/settings/settings-types";
 
 /**
- * A new workspace in the same organisation: a brand or market with its own
- * team, roles, libraries and credits. Organisation admins only. You land in
+ * A new workspace in the same organisation: a team or market with its own
+ * team, roles and libraries, holding products from any number of brands. Organisation admins only. You land in
  * it as its Admin, and it starts empty. Mount it per opening so each starts fresh.
  */
 export function CreateWorkspaceModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const s = useSettingsStore();
+  const [upgrading, setUpgrading] = useState(false);
+  /* Workspaces share one plan, and the plan caps how many there are (archived ones don't count). */
+  const limit = s.plan ? PLAN_LIMITS[s.plan.id].workspaces : Infinity;
+  const used = listWorkspaces(s).filter((w) => !w.archived).length;
+  if (used < limit) return <CreateWorkspaceForm open={open} onClose={onClose} />;
+  const plan = getPlan(s.plan!.id);
+  return (
+    <>
+      <Modal
+        open={open && !upgrading}
+        onClose={onClose}
+        size="sm"
+        title="Upgrade to Add a Workspace"
+        description={`Your ${plan.name} plan includes ${limit} ${limit === 1 ? "workspace" : "workspaces"}, and you're using ${used}. Upgrade for more; every workspace shares the same credits.`}
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" size="sm" onClick={onClose}>Not Now</Button>
+            <Button size="sm" onClick={() => setUpgrading(true)}>See Plans</Button>
+          </div>
+        }
+      >
+        <Text size="body" tone="subtle">Pro includes 2 workspaces, Max 5 and Team 99.</Text>
+      </Modal>
+      <PricingModal
+        open={upgrading}
+        onChoose={(id, billing) => { s.choosePlan(id, billing); setUpgrading(false); }}
+        onContact={() => setUpgrading(false)}
+        onClose={() => setUpgrading(false)}
+      />
+    </>
+  );
+}
+
+function CreateWorkspaceForm({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
   const s = useSettingsStore();
   const [name, setName] = useState("");
@@ -56,7 +93,7 @@ export function CreateWorkspaceModal({ open, onClose }: { open: boolean; onClose
       onClose={onClose}
       size="md"
       title="Create a Workspace"
-      description={`A new brand or market inside ${s.orgName}. It gets its own team, roles, Product and Claims libraries, and credits.`}
+      description={`A new team or market inside ${s.orgName}. It gets its own team, roles, and Product and Claims libraries, and can hold products from any number of brands.`}
       footer={
         <div className="flex items-center justify-between gap-3">
           <Text size="caption" tone="subtle">You&apos;ll be its workspace admin and switch into it.</Text>

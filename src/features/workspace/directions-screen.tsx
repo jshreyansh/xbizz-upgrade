@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsDemoWorkspace, useMyName, useSettingsStore } from "@/features/settings/settings-store";
 import { PlanChatHeader } from "@/components/patterns/inspector-tabs";
 import { ProjectMenu, ProjectTitle } from "@/features/workspace/project-title";
 import { DevShapeMenuItems } from "@/features/workspace/dev-shape-menu";
@@ -72,6 +73,7 @@ import {
   FrameGlyph,
   HCP_SPECIALITIES,
   specialityLabel,
+  useBrandMarkMissing, useKitLogoEmpty,
 } from "@/features/workspace/plan-decisions";
 import { IndicationRows } from "@/features/workspace/indication-rows";
 import { FileNoteDialog } from "@/features/workspace/file-note-dialog";
@@ -286,6 +288,13 @@ function scriptBuildSteps(sceneCount: number): GenerationStep[] {
 }
 
 export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
+  const demo = useIsDemoWorkspace();
+  const myName = useMyName();
+  const creditBalance = useSettingsStore((s) => s.creditBalance);
+  const claimsBasis = demo ? "214 approved claims" : "your evidence dossier";
+  const unbrandedProject = useWorkspaceStore((s) => s.unbrandedProject);
+  const brandMarkMissing = useBrandMarkMissing();
+  const kitLogoEmpty = useKitLogoEmpty();
   const router = useRouter();
   const exit = useProjectExit();
   const assetType = useWorkspaceStore((state) => state.assetType);
@@ -522,13 +531,14 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
     }>
   >([]);
 
-  const isProductFocus =
+  /* A therapy project names no product, so it never asks for packshots. */
+  const isProductFocus = !unbrandedProject && (
     selectedTopics.some((t) => t.toLowerCase().includes("product") || t.toLowerCase().includes("launch")) ||
     goal.toLowerCase().includes("launch") ||
     goal.toLowerCase().includes("product") ||
     brief.toLowerCase().includes("product") ||
     brief.toLowerCase().includes("pen") ||
-    brief.toLowerCase().includes("autoinjector");
+    brief.toLowerCase().includes("autoinjector"));
 
   /* Undefined means "nobody has chosen yet", which is different from null
      meaning "everything is closed" — and it is what lets the opening section
@@ -536,7 +546,7 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
   const [openOverride, setOpenOverride] = useState<PlanSectionId | null | undefined>(undefined);
   const setOpenSection = setOpenOverride;
   const [uploadedDocs, setUploadedDocs] = useState<UploadedDoc[]>(
-    () => defaultUploadedDocs(brandName)
+    () => (demo ? defaultUploadedDocs(brandName) : [])
   );
   const [previewDossier, setPreviewDossier] = useState<BrandDossier | null>(null);
   const docUploadRef = useRef<HTMLInputElement>(null);
@@ -626,7 +636,7 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
           }))
         // A case that says nothing about attachments means the user has their
         // normal working files — not whichever files the last case left behind.
-        : defaultUploadedDocs(brandName)
+        : demo ? defaultUploadedDocs(brandName) : []
     );
     // Whether those files hold anything is part of the case — but it is not
     // KNOWN until Confirm runs the check, so only the latent flag is set here.
@@ -756,6 +766,7 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
     (confirmedTreatment ? 0 : 1) +
     (needsPresenter && !presenter ? 1 : 0) +
     (needsProductAssets ? 1 : 0) +
+    (brandMarkMissing ? 1 : 0) +
     (derivedPlan.sourceConflict && !sourceConflictResolved ? 1 : 0);
 
   const isPlanReady = unresolvedCount === 0;
@@ -849,6 +860,8 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
         return needsPresenter && !presenter;
       case "product-assets":
         return needsProductAssets;
+      case "logo":
+        return brandMarkMissing;
       default:
         /* Everything else arrives with an answer inferred from the brief.
            Not having looked at it yet is not the same as it asking you
@@ -1325,7 +1338,7 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
               <ProjectTitle kind="video" fallback={projectName} className="text-body font-[800]" />
             </div>
             <div className="mt-0.5 hidden text-micro text-ink-3 sm:block">
-              Saved just now · {presenter || "Maya Kapoor"}
+              Saved just now · {myName}
             </div>
           </div>
 
@@ -1375,7 +1388,7 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
             {isGenerating ? (
               <GenerationProgress
                 title="Building the storyboard…"
-                subtitle="Structuring clinical narrative, scene-by-scene script narration, and visual grounding against 214 approved claims."
+                subtitle={`Structuring clinical narrative, scene-by-scene script narration, and visual grounding against ${claimsBasis}.`}
                 steps={scriptBuildStepList}
                 onDone={handleScriptBuilt}
               />
@@ -1690,11 +1703,16 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
                     icon={Stamp}
                     title="Brand Mark"
                     summary={
-                      logoMark.position === "none"
-                        ? "No logo. The asset ships unbranded"
-                        : `${LOGO_CORNERS.find((c) => c.id === logoMark.position)?.label} · ${logoMark.name}`
+                      unbrandedProject
+                        && kitLogoEmpty
+                          ? "Optional. Your brand kit has no logo yet"
+                        : brandMarkMissing
+                          ? "Your brand kit has no logo yet"
+                          : logoMark.position === "none"
+                            ? "No logo. The asset ships unbranded"
+                            : `${LOGO_CORNERS.find((c) => c.id === logoMark.position)?.label} · ${logoMark.name}`
                     }
-                    state={planState(sectionNeedsYou("logo"))}
+                    state={planState(sectionNeedsYou("logo"), unbrandedProject)}
                     source={logoMark.source === "brand-kit" ? "from brand kit" : "replaced"}
                     open={openSection === "logo"}
                     onToggle={() => setOpenSection(openSection === "logo" ? null : "logo")}
@@ -2202,7 +2220,7 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
                           </div>
                           <div className="text-right sm:text-right text-label text-white/70">
                             <span>Team Balance: </span>
-                            <strong className="text-ok-on-dark font-bold">50,000 credits</strong>
+                            <strong className={cn("font-bold", estimatedCredits > creditBalance ? "text-warn-on-dark" : "text-ok-on-dark")}>{creditBalance.toLocaleString()} credits</strong>
                           </div>
                         </div>
                         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-label text-white/75">
@@ -2346,7 +2364,7 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
                     ? "Verifying attached sources"
                     : isPlanReady ? "Ready to generate script" : `${unresolvedCount} parameter${unresolvedCount > 1 ? "s" : ""} pending`}
                   description={isPlanReady
-                    ? "Grounded against 214 approved claims"
+                    ? `Grounded against ${claimsBasis}`
                     : requestTooVague
                     ? "The request is too vague to plan from, say what the asset has to do"
                     : nothingToGroundIn
@@ -2355,6 +2373,8 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
                     ? "Attached sources hold nothing usable, replace them or edit the prompt"
                     : needsProductAssets
                     ? "Please attach product visual assets"
+                    : brandMarkMissing
+                    ? "Add your logo in Brand Mark"
                     : needsPresenter && !presenter
                     ? "Please select an AI presenter"
                     : "Please confirm creative treatment"}
@@ -2456,7 +2476,7 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
                     {isPlanReady ? "Ready to generate script" : "Review plan parameters"}
                   </div>
                   <div className="text-micro text-ink-3 truncate">
-                    {isPlanReady ? "Grounded against 214 approved claims" : "Confirm creative and assets"}
+                    {isPlanReady ? `Grounded against ${claimsBasis}` : "Confirm creative and assets"}
                   </div>
                 </div>
               </div>

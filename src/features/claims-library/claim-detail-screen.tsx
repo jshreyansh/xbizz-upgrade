@@ -1,5 +1,6 @@
 "use client";
 
+import { productPath } from "@/features/product-library/product-path";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -114,7 +115,7 @@ export function ClaimDetailScreen({ detail }: { detail: ClaimDetail }) {
                 <span className="text-body italic text-ink-3">{product.genericName}</span>
               </div>
               <button
-                onClick={() => router.push(`/product-library/${product.id}`)}
+                onClick={() => router.push(productPath(product.id))}
                 className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-chip border border-hair-2 bg-canvas px-3 py-1.5 text-label font-bold text-brand-deep transition hover:border-brand"
               >
                 Full Product Details

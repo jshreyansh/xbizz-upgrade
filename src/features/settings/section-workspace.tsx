@@ -42,7 +42,7 @@ export function SectionWorkspace() {
             </div>
           </div>
           <div>
-            <Text size="caption" tone="subtle" className="block uppercase tracking-wider">Credit Balance</Text>
+            <Text size="caption" tone="subtle" className="block uppercase tracking-wider">Shared Credits</Text>
             <Text size="subhead" weight="bold" className="mt-0.5 block tabular-nums">
               {s.creditBalance.toLocaleString()}
             </Text>

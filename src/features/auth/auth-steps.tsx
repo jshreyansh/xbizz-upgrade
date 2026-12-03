@@ -1,6 +1,5 @@
 "use client";
 
-import { SelectMenu } from "@/components/ui/select-menu";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Clock, Lock, MailX, ShieldAlert } from "lucide-react";
@@ -9,7 +8,7 @@ import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import {
   findInvite, listWorkspaces, orgPeople, useSettingsStore, workspaceNameOf,
 } from "@/features/settings/settings-store";
-import { REGIONS, accessHeadline, emailDomain } from "@/features/settings/settings-types";
+import { accessHeadline, emailDomain } from "@/features/settings/settings-types";
 import { routeEmail, useAuthFlow } from "@/features/auth/auth-flow";
 import { AuthButton, AuthCardHead, AuthLabel, AuthStage } from "@/features/auth/auth-stage";
 import { cn } from "@/lib/cn";
@@ -30,85 +29,84 @@ export function useAuthNext() {
       case "invite": setAuthView("details"); return;
       case "join": setAuthView("join"); return;
       case "pending": setAuthView("waiting"); return;
-      case "new": {
-        /* The type chosen on the sign-in card takes effect now the email is verified. */
-        const choice = useAuthFlow.getState().choice ?? { type: "lifesciences" as const, sector: "Pharma" as const };
-        useSettingsStore.getState().confirmAccountType(choice.type, choice.sector);
-        /* An agency skips the organisation step: it's named from its email's domain, based in the US. Both can be changed in Settings. */
-        if (choice.type === "agency") {
-          const s = useSettingsStore.getState();
-          const domain = emailDomain(email);
-          const name = domain.split(".")[0].replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-          useSettingsStore.setState({
-            orgName: name,
-            legalEntity: name,
-            region: "United States",
-            allowedDomains: [domain],
-            orgAdminIds: s.orgAdminIds.includes(s.currentUserId) ? s.orgAdminIds : [...s.orgAdminIds, s.currentUserId],
-          });
-        }
-        setAuthView(choice.type === "agency" ? "workspace" : "organisation");
-        return;
-      }
+      case "new": setAuthView("start"); return;
       default: setAuthView("blocked");
     }
   };
 }
 
-/* ── New company: the organisation, before its first workspace ─────────── */
+/* ── New to SwishX: a name and a first workspace, then the app ────────── */
 
-export function OrganisationScreen() {
-  const setAuthView = useWorkspaceStore((s) => s.setAuthView);
-  /* An agency is set up like a company: the agency first, then a workspace for its first client. */
-  const agency = useSettingsStore((s) => s.accountType === "agency");
+/** "maya.kapoor@…" → ["Maya", "Kapoor"]: a starting guess, always editable. */
+function namesFromEmail(email: string): [string, string] {
+  const parts = email.split("@")[0].split(/[._-]/).filter(Boolean).map((p) => p.charAt(0).toUpperCase() + p.slice(1));
+  return [parts[0] ?? "", parts.slice(1).join(" ")];
+}
+
+/**
+ * The least a new account needs before it can open: who you are and its
+ * first workspace. No brand: one workspace holds products from any number of
+ * brands. What it's for, the organisation's name, how you heard of us and a
+ * plan are all asked inside the app, over the home page, so people are in
+ * before they answer anything else. The organisation is named from the
+ * email's domain until then. Based in the US by default.
+ */
+export function StartScreen() {
+  const router = useRouter();
   const email = useAuthFlow((s) => s.email);
   const domain = emailDomain(email);
-  const guess = domain.split(".")[0].replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
-  const [name, setName] = useState(guess || "");
-  const [entity, setEntity] = useState(guess ? `${guess} Inc.` : "");
-  const [region, setRegion] = useState<string>("United States");
+  const company = domain.split(".")[0].replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  const [guessFirst, guessLast] = namesFromEmail(email);
+  const [first, setFirst] = useState(guessFirst);
+  const [last, setLast] = useState(guessLast);
+  const [workspace, setWorkspace] = useState(company);
+  const [agreed, setAgreed] = useState(false);
+  const ready = !!first.trim() && !!last.trim() && workspace.trim().length >= 2 && agreed;
 
-  const next = () => {
-    const s = useSettingsStore.getState();
-    useSettingsStore.setState({
-      orgName: name.trim(),
-      legalEntity: entity.trim() || name.trim(),
-      region,
-      allowedDomains: [domain],
-      /* Whoever sets the company up is its first admin. */
-      orgAdminIds: s.orgAdminIds.includes(s.currentUserId) ? s.orgAdminIds : [...s.orgAdminIds, s.currentUserId],
+  const create = () => {
+    if (!ready) return;
+    /* A new, empty organisation and workspace, with whoever signed up as its admin. */
+    useSettingsStore.getState().startNewAccount({
+      firstName: first.trim(),
+      lastName: last.trim(),
+      email: email.trim(),
+      orgName: company,
+      workspaceName: workspace.trim(),
     });
-    setAuthView("workspace");
+    router.push("/");
   };
 
   return (
     <AuthStage
-      eyebrow={agency ? "Your agency" : "Organisation"}
-      title={agency ? "First, the agency." : "First, the company."}
-      accent={agency ? "Then its clients." : "Then its brands."}
-      body={
-        agency ? (
-          <>Your agency is the organisation: its legal entity, who can sign up, and its admins. Each client gets a <b className="text-white">workspace</b> inside it, with its own team, libraries and credits.</>
-        ) : (
-          <>Your organisation is the company: its legal entity, who can sign up, and its admins. Brands and markets go in <b className="text-white">workspaces</b> inside it, each with its own team, libraries and credits.</>
-        )
-      }
+      eyebrow="Welcome"
+      title="Almost there."
+      accent="Then you're in."
+      body={<>Your name shows on what you make, comment on and approve. A workspace holds your team and content for any number of brands; you can add more later.</>}
     >
-      <AuthCardHead title={agency ? "Set Up Your Agency" : "Set Up Your Organisation"}>
-        You&apos;ll be its admin, so you can add workspaces and people later.
+      <AuthCardHead title="Create Your Account">
+        Signing up as <b className="text-ink [overflow-wrap:anywhere]">{email}</b>.
       </AuthCardHead>
-      <div className="grid gap-4">
-        <Field label={agency ? "Agency Name" : "Organisation Name"} value={name} onChange={(e) => setName(e.target.value)} placeholder={agency ? "Brightwave Health" : "Meridian Therapeutics"} autoFocus />
-        <Field label="Legal Entity" value={entity} onChange={(e) => setEntity(e.target.value)} hint="Shown on invoices" />
-        <div className="grid gap-1.5">
-          <span className="text-label font-semibold text-ink-2">Headquarters Region</span>
-          <SelectMenu size="md" ariaLabel="Headquarters Region" value={region} onChange={setRegion} options={REGIONS} />
+      <form onSubmit={(e) => { e.preventDefault(); create(); }} className="grid gap-4">
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="First Name" value={first} onChange={(e) => setFirst(e.target.value)} autoComplete="given-name" autoFocus />
+          <Field label="Last Name" value={last} onChange={(e) => setLast(e.target.value)} autoComplete="family-name" />
         </div>
-        <div className="rounded-control border border-hair bg-subtle px-3 py-2.5 text-label leading-snug text-ink-3">
-          Anyone with an <b className="text-ink">@{domain}</b> email can ask to join. You approve each request, and you can add more domains in Settings.
+        <Field
+          label="Workspace Name"
+          value={workspace}
+          onChange={(e) => setWorkspace(e.target.value)}
+          hint="A team or market, like US Marketing. It can hold products from any number of brands."
+        />
+        <div className="flex items-start gap-2.5 rounded-control border border-tint-line bg-tint px-3 py-2.5 text-label leading-snug text-ink-2">
+          <Check className="mt-0.5 size-3.5 shrink-0 text-brand" />
+          <span><b className="text-brand-deep">125+ US medical sources</b> already linked, including FDA, PubMed and ClinicalTrials.gov.</span>
         </div>
-        <AuthButton onClick={next} disabled={name.trim().length < 2}>{agency ? "Create Agency" : "Create Organisation"}</AuthButton>
-      </div>
+        <label className="flex cursor-pointer items-start gap-2.5 text-label leading-snug text-ink-3">
+          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 size-4 accent-brand" />
+          <span>I agree to the <a href="#" className="font-semibold text-brand">Terms</a> and <a href="#" className="font-semibold text-brand">Privacy Notice</a>.</span>
+        </label>
+        <AuthButton type="submit" disabled={!ready}>Create Account</AuthButton>
+      </form>
     </AuthStage>
   );
 }
@@ -174,15 +172,16 @@ export function DetailsScreen() {
   const router = useRouter();
   const email = useAuthFlow((s) => s.email);
   const { found, workspaceName } = useInvite();
-  const local = email.split("@")[0].split(/[._-]/).map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" ");
-  const [name, setName] = useState(local);
+  const [guessFirst, guessLast] = namesFromEmail(email);
+  const [first, setFirst] = useState(guessFirst);
+  const [last, setLast] = useState(guessLast);
   const [title, setTitle] = useState("");
   const [agreed, setAgreed] = useState(false);
 
   if (!found) return <BlockedScreen />;
 
   const join = () => {
-    if (useSettingsStore.getState().acceptInvite(found.invite.id, name)) {
+    if (useSettingsStore.getState().acceptInvite(found.invite.id, `${first.trim()} ${last.trim()}`.trim())) {
       useAuthFlow.getState().setInviteId(undefined);
       router.push("/");
     }
@@ -197,14 +196,17 @@ export function DetailsScreen() {
     >
       <AuthCardHead title="Your Details">Joining {workspaceName} as {found.invite.role}.</AuthCardHead>
       <div className="grid gap-4">
-        <Field label="Full Name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="First Name" value={first} onChange={(e) => setFirst(e.target.value)} autoComplete="given-name" autoFocus />
+          <Field label="Last Name" value={last} onChange={(e) => setLast(e.target.value)} autoComplete="family-name" />
+        </div>
         <Field label="Job Title (Optional)" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Brand Manager" />
         <Field label="Work Email" value={email} readOnly hint="Verified" />
         <label className="flex cursor-pointer items-start gap-2.5 text-label leading-snug text-ink-3">
           <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="mt-0.5 size-4 accent-brand" />
           <span>I agree to the <a href="#" className="font-semibold text-brand">Terms</a> and <a href="#" className="font-semibold text-brand">Privacy Notice</a>.</span>
         </label>
-        <AuthButton onClick={join} disabled={name.trim().length < 2 || !agreed}>Join {workspaceName}</AuthButton>
+        <AuthButton onClick={join} disabled={!first.trim() || !last.trim() || !agreed}>Join {workspaceName}</AuthButton>
       </div>
     </AuthStage>
   );
