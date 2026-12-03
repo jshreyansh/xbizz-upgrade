@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { PRODUCTS } from "@/features/product-library/mock-products";
 import { CREATED_PRODUCT_SLUG } from "@/features/product-library/product-path";
 import ProductDetailClient from "./product-detail-client";
@@ -16,5 +17,10 @@ export function generateStaticParams() {
 }
 
 export default function ProductDetailPage() {
-  return <ProductDetailClient />;
+  // The client reads ?product= (useSearchParams), which a static export must render inside Suspense.
+  return (
+    <Suspense>
+      <ProductDetailClient />
+    </Suspense>
+  );
 }

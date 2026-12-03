@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { PRODUCTS } from "@/features/product-library/mock-products";
 import { CREATED_PRODUCT_SLUG } from "@/features/product-library/product-path";
 import { DOSSIER_TYPES } from "@/features/product-library/product-library-types";
@@ -14,5 +15,10 @@ export function generateStaticParams() {
 }
 
 export default function DossierDetailPage() {
-  return <DossierDetailClient />;
+  // The client reads ?product= (useSearchParams), which a static export must render inside Suspense.
+  return (
+    <Suspense>
+      <DossierDetailClient />
+    </Suspense>
+  );
 }
