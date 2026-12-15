@@ -41,6 +41,15 @@ import {
   type PlanId,
   type TopUpPack,
 } from "@/features/billing/pricing";
+import { pendingConversion, planIdOf, useSettingsStore } from "@/features/settings/settings-store";
+import { ConvertAccountModal } from "@/features/billing/convert-account";
+
+/** What the account is, in the three words onboarding asked it with. */
+function useAccountTypeLabel(): string {
+  return useSettingsStore((s) =>
+    s.accountType === "agency" ? "Agency" : s.useCase === "personal" ? "Personal Use" : `Life Sciences Company · ${s.sector ?? "Pharma"}`,
+  );
+}
 
 /**
  * The full-screen plan picker. A page, not a dialog box: plans need room,
@@ -79,7 +88,11 @@ function PricingSheet({ recommended, onChoose, onContact, onClose }: PricingModa
   const closeRef = useRef<HTMLButtonElement>(null);
   const titleId = useId();
 
-  const [audience, setAudience] = useState<Audience>(recommended ? getPlan(recommended).audience : "individual");
+  /* The plan the account is on now (a new account without one is on Free). */
+  const current = useSettingsStore(planIdOf);
+  const currentBilling = useSettingsStore((s) => s.plan?.billing);
+  const accountType = useAccountTypeLabel();
+  const [audience, setAudience] = useState<Audience>(getPlan(recommended ?? current).audience);
   const [individualBilling, setIndividualBilling] = useState<Billing>("annual");
 
   const billing: Billing = audience === "team" ? "annual" : individualBilling;
@@ -87,6 +100,7 @@ function PricingSheet({ recommended, onChoose, onContact, onClose }: PricingModa
 
   /* Escape, body scroll lock, initial focus, focus trap, focus restore. */
   const onCloseRef = useRef(onClose);
+  const convertingRef = useRef(false);
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
@@ -98,6 +112,7 @@ function PricingSheet({ recommended, onChoose, onContact, onClose }: PricingModa
     closeRef.current?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (convertingRef.current) return;
       if (e.key === "Escape") {
         onCloseRef.current();
         return;
@@ -127,10 +142,21 @@ function PricingSheet({ recommended, onChoose, onContact, onClose }: PricingModa
      page's featured plan in this tab. */
   const emphasised = (plan: Plan) => (recommended ? plan.id === recommended : Boolean(plan.featured));
 
+  /* Personal Use is the four individual tiers. Team and Enterprise convert
+     the account to an agency or a life sciences company first. */
+  const personal = useSettingsStore((s) => s.useCase === "personal");
+  const pending = useSettingsStore(pendingConversion);
+  const [converting, setConvertingState] = useState<PlanId | null>(null);
+  /* The conversion pop-up owns Escape while it's open. */
+  const setConverting = (id: PlanId | null) => { convertingRef.current = Boolean(id); setConvertingState(id); };
+
   const choose = (plan: Plan) => {
-    if (plan.id === "enterprise") onContact();
+    if (personal && plan.audience === "team") setConverting(plan.id);
+    else if (plan.id === "enterprise") onContact();
     else onChoose(plan.id, billing);
   };
+  /* Every "talk to us" is about Enterprise, so a Personal account converts first there too. */
+  const contact = () => (personal ? setConverting("enterprise") : onContact());
 
   return (
     <Portal>
@@ -170,6 +196,27 @@ function PricingSheet({ recommended, onChoose, onContact, onClose }: PricingModa
             <Text as="p" size="body-lg" tone="subtle" leading="normal">
               {PRICING_INTRO}
             </Text>
+            {/* Where the account stands, so the choice below reads as a change from it. */}
+            <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+              <Chip tone="neutral" size="md">
+                <Text as="span" size="label" tone="subtle">Current Plan</Text>
+                <Text as="span" size="label" weight="bold">
+                  {getPlan(current).name}
+                  {currentBilling && current !== "free" && current !== "enterprise" ? ` · ${currentBilling === "annual" ? "Annual" : "Monthly"}` : ""}
+                </Text>
+              </Chip>
+              <Chip tone="neutral" size="md">
+                <Text as="span" size="label" tone="subtle">Account Type</Text>
+                <Text as="span" size="label" weight="bold">{accountType}</Text>
+              </Chip>
+              {pending && (
+                <Chip tone="warn" size="md">
+                  <Text as="span" size="label" weight="bold">
+                    Converting to {pending.to === "agency" ? "Agency" : "Life Sciences"} · pending
+                  </Text>
+                </Chip>
+              )}
+            </div>
             <Surface tone="tint" radius="control" className="mt-2 px-4 py-2.5">
               <Text as="p" size="body-lg" tone="brand-deep" weight="medium" leading="normal">
                 {LAUNCH_RIBBON}
@@ -205,6 +252,7 @@ function PricingSheet({ recommended, onChoose, onContact, onClose }: PricingModa
           {audience === "team" && (
             <Text as="p" size="body-lg" tone="subtle" className="mt-3 text-center">
               {TEAM_BILLING_NOTE}
+              {personal && " Team and Enterprise are for agencies and life sciences companies: choosing one converts your Personal Use account."}
             </Text>
           )}
 
@@ -224,6 +272,7 @@ function PricingSheet({ recommended, onChoose, onContact, onClose }: PricingModa
                 plan={plan}
                 billing={billing}
                 recommended={plan.id === recommended}
+                current={plan.id === current}
                 emphasised={emphasised(plan)}
                 onChoose={() => choose(plan)}
               />
@@ -234,14 +283,19 @@ function PricingSheet({ recommended, onChoose, onContact, onClose }: PricingModa
           <div className="mt-16 flex flex-col gap-16">
             <CreateTable billing={billing} recommended={recommended} />
             <CompareTable recommended={recommended} />
-            <EnterpriseExtras onContact={onContact} />
+            <EnterpriseExtras onContact={contact} />
             <TopUpPacks />
             <Faq />
-            <ClosingCta onStart={() => onChoose("free", billing)} onContact={onContact} />
+            <ClosingCta onStart={() => onChoose("free", billing)} onContact={contact} />
           </div>
         </div>
         </Surface>
       </div>
+      <ConvertAccountModal
+        plan={converting}
+        onClose={() => setConverting(null)}
+        onFinished={(id) => { setConverting(null); if (id === "enterprise") onContact(); else onChoose(id, "annual"); }}
+      />
     </Portal>
   );
 }
@@ -252,11 +306,13 @@ const SEG = "h-10 px-4 text-body-lg";
 /* ── Plan card ─────────────────────────────────────────────────────────── */
 
 function PlanCard({
-  plan, billing, recommended, emphasised, onChoose,
+  plan, billing, recommended, current, emphasised, onChoose,
 }: {
   plan: Plan;
   billing: Billing;
   recommended: boolean;
+  /** The plan the account is on: marked, and not offered again. */
+  current: boolean;
   emphasised: boolean;
   onChoose: () => void;
 }) {
@@ -276,7 +332,9 @@ function PlanCard({
       <div className="flex flex-col gap-1.5">
         <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
           <Text as="h3" size="title" weight="bold">{plan.name}</Text>
-          {recommended ? (
+          {current ? (
+            <Chip tone="ok" size="md" weight="bold" iconLeft={<Check className="size-3.5" />}>Current Plan</Chip>
+          ) : recommended ? (
             <Chip tone="brand" selected size="md" weight="bold">Recommended for You</Chip>
           ) : plan.badge ? (
             <Chip tone="brand" size="md" weight="bold">{plan.badge}</Chip>
@@ -312,9 +370,15 @@ function PlanCard({
         <Text as="p" size="body-lg" tone="subtle">{price.expiry}</Text>
       </Surface>
 
-      <Button variant={emphasised ? "primary" : "secondary"} size="lg" fullWidth onClick={onChoose}>
-        {plan.cta}
-      </Button>
+      {current ? (
+        <Button variant="secondary" size="lg" fullWidth disabled>
+          Current Plan
+        </Button>
+      ) : (
+        <Button variant={emphasised ? "primary" : "secondary"} size="lg" fullWidth onClick={onChoose}>
+          {plan.cta}
+        </Button>
+      )}
 
       {plan.highlight && (
         <div className="flex items-center gap-2">

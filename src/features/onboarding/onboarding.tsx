@@ -11,9 +11,11 @@ import { Text } from "@/components/ui/text";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Chip } from "@/components/ui/chip";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { LogoMark } from "@/components/ui/logo-mark";
 import { useSettingsStore, type Sector, type UseCase } from "@/features/settings/settings-store";
 import { SECTORS, USE_CASES } from "@/features/onboarding/use-cases";
+import { companiesFor, listedCompany } from "@/features/onboarding/life-sciences-companies";
 import { cn } from "@/lib/cn";
 import { PricingModal } from "@/features/billing/pricing-modal";
 import { AiChatLogos } from "@/features/onboarding/ai-logos";
@@ -240,12 +242,19 @@ function UseQuestion({ onNext }: { onNext: () => void }) {
   const [use, setUse] = useState<UseCase | undefined>(saved);
   const [sector, setSector] = useState<Sector>(savedSector ?? "Pharma");
   const [org, setOrg] = useState(guess);
+  /* A life sciences company is picked from the official list only, never typed. */
+  const [company, setCompany] = useState(() => listedCompany(savedSector ?? "Pharma", guess));
   const needsName = !!use && use !== "personal";
-  const ready = !!use && (!needsName || org.trim().length >= 2);
+  const name = use === "company" ? company : org.trim();
+  const ready = !!use && (!needsName || name.length >= 2);
+  const pickSector = (x: Sector) => {
+    setSector(x);
+    setCompany((c) => listedCompany(x, c));
+  };
 
   const next = () => {
     if (!ready || !use) return;
-    answerUse({ useCase: use, sector: use === "company" ? sector : undefined, orgName: needsName ? org.trim() : undefined });
+    answerUse({ useCase: use, sector: use === "company" ? sector : undefined, orgName: needsName ? name : undefined });
     onNext();
   };
 
@@ -254,7 +263,7 @@ function UseQuestion({ onNext }: { onNext: () => void }) {
       step={1}
       label="What will you use SwishX Studio for?"
       title="What Will You Use It For?"
-      subtitle="It sets up your account and the plan we suggest. You can change it later in Settings."
+      subtitle="It sets up your account and the plan we suggest. Personal Use can convert later, when you upgrade to Team or Enterprise."
       footer={
         <Button className="ml-auto" onClick={next} disabled={!ready}>
           Continue
@@ -295,7 +304,7 @@ function UseQuestion({ onNext }: { onNext: () => void }) {
               {on && u.id === "company" && (
                 <div className="flex flex-wrap gap-2 px-3.5 pb-3.5 pl-[66px]" role="radiogroup" aria-label="Sector">
                   {SECTORS.map((x) => (
-                    <Chip key={x.id} size="lg" selected={sector === x.id} iconLeft={<x.icon className="size-3.5" />} onClick={() => setSector(x.id)}>
+                    <Chip key={x.id} size="lg" selected={sector === x.id} iconLeft={<x.icon className="size-3.5" />} onClick={() => pickSector(x.id)}>
                       {x.id}
                     </Chip>
                   ))}
@@ -305,10 +314,26 @@ function UseQuestion({ onNext }: { onNext: () => void }) {
           );
         })}
       </div>
-      {needsName && (
+      {use === "company" && (
+        <div className="mt-5 grid gap-1.5">
+          <Text as="span" size="label" tone="muted" weight="semibold">Company Name</Text>
+          <SelectMenu
+            size="md"
+            searchable
+            ariaLabel="Company Name"
+            placeholder={`Choose your ${sector.toLowerCase()} company`}
+            searchPlaceholder="Search companies…"
+            value={company}
+            options={companiesFor(sector)}
+            onChange={setCompany}
+          />
+          <Text size="micro" tone="subtle">Your organisation. Your team joins it, and every workspace sits inside it.</Text>
+        </div>
+      )}
+      {use === "agency" && (
         <div className="mt-5">
           <Field
-            label={use === "agency" ? "Agency Name" : "Company Name"}
+            label="Agency Name"
             value={org}
             onChange={(e) => setOrg(e.target.value)}
             hint="Your organisation. Your team joins it, and every workspace sits inside it."

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useSettingsStore } from "@/features/settings/settings-store";
+import { pendingConversion, useSettingsStore } from "@/features/settings/settings-store";
 import { canDecide, stepLabel, useWorkspaceReviewItems } from "@/features/review/review-store";
 import { Menu, Play, Search, X } from "lucide-react";
 
@@ -189,6 +189,8 @@ function NotificationsMenu() {
   const topUpRequests = useSettingsStore((s) => s.topUpRequests);
   const joinRequests = useSettingsStore((s) => s.joinRequests);
   const invites = useSettingsStore((s) => s.invites);
+  const conversion = useSettingsStore((s) => s.conversion);
+  const converting = useSettingsStore((s) => !!pendingConversion(s));
   const nameOf = (id?: string) => members.find((m) => m.id === id)?.name ?? "A reviewer";
 
   useEffect(() => {
@@ -199,6 +201,14 @@ function NotificationsMenu() {
   }, [open]);
 
   const notes = [
+    /* A Personal account converting for Team or Enterprise: pending, then confirmed by SwishX. */
+    ...(conversion ? [{
+      id: "conversion", tone: converting ? "warn" as const : "ok" as const, href: "/settings/organisation",
+      title: `${converting ? "Converting to" : "You're now"} ${conversion.to === "agency" ? "an agency" : "a life sciences company"} account`,
+      detail: converting
+        ? `${conversion.name} · ${conversion.plan === "enterprise" ? "Enterprise request" : "Team paid"} · our team will contact you`
+        : `${conversion.name} · ${conversion.plan === "enterprise" ? "Enterprise" : "Team"} is active`,
+    }] : []),
     ...items.filter((i) => canDecide(i, me, members)).map((i) => ({
       id: `w-${i.id}`, tone: "brand" as const, href: "/mlr-review",
       title: `${i.title} is waiting for you`, detail: `${stepLabel(i)} · from ${nameOf(i.ownerId)}`,

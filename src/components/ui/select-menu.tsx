@@ -1,8 +1,8 @@
 "use client";
 
-import { Check, ChevronDown, X } from "lucide-react";
+import { Check, ChevronDown, Search, X } from "lucide-react";
 import { createPortal } from "react-dom";
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 
@@ -52,6 +52,8 @@ export function SelectMenu({
   size = "lg",
   menuMinWidth,
   disabled,
+  searchable,
+  searchPlaceholder = "Search…",
 }: {
   value: string;
   options: readonly (string | SelectOption)[];
@@ -66,15 +68,21 @@ export function SelectMenu({
   /** For narrow triggers: the menu may be wider than the button. */
   menuMinWidth?: number;
   disabled?: boolean;
+  /** Long lists: a search box at the top of the menu narrows the options as you type. */
+  searchable?: boolean;
+  searchPlaceholder?: string;
 }) {
-  const options = rawOptions.map(toOption);
+  const allOptions = rawOptions.map(toOption);
+  const [query, setQuery] = useState("");
+  const q = searchable ? query.trim().toLowerCase() : "";
+  const options = q ? allOptions.filter((o) => `${o.label} ${o.hint ?? ""}`.toLowerCase().includes(q)) : allOptions;
   const [open, setOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
   const [placement, setPlacement] = useState<MenuPlacement | null>(null);
   const [active, setActive] = useState(-1);
   const rootRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const current = options.find((o) => o.value === value);
+  const current = allOptions.find((o) => o.value === value);
   const hasValue = Boolean(current);
 
   useEffect(() => {
@@ -132,8 +140,16 @@ export function SelectMenu({
   }, [active, open]);
 
   const openMenu = () => {
-    setActive(Math.max(0, options.findIndex((o) => o.value === value)));
+    setQuery("");
+    setActive(Math.max(0, allOptions.findIndex((o) => o.value === value)));
     setOpen(true);
+  };
+  /* Arrows, Enter and Escape work the same from the trigger and from the search box. */
+  const onMenuKeys = (event: ReactKeyboardEvent) => {
+    if (event.key === "Escape" || event.key === "Tab") { setOpen(false); return; }
+    if (event.key === "ArrowDown") { event.preventDefault(); setActive((a) => Math.min(options.length - 1, a + 1)); }
+    if (event.key === "ArrowUp") { event.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
+    if (event.key === "Enter" && options[active]) { event.preventDefault(); choose(options[active].value); }
   };
   const choose = (v: string) => {
     onChange(v);
@@ -157,6 +173,25 @@ export function SelectMenu({
       role="listbox"
       aria-label={ariaLabel}
     >
+      {searchable && (
+        <div className="sticky -top-1.5 z-10 -mx-1.5 -mt-1.5 mb-1 border-b border-hair bg-card px-2.5 py-2">
+          <label className="flex items-center gap-2 text-body text-ink-3">
+            <Search className="size-4 shrink-0" />
+            <input
+              autoFocus
+              value={query}
+              onChange={(e) => { setQuery(e.target.value); setActive(0); }}
+              onKeyDown={onMenuKeys}
+              placeholder={searchPlaceholder}
+              aria-label={`Search ${ariaLabel}`}
+              className="min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-ink-4"
+            />
+          </label>
+        </div>
+      )}
+      {searchable && options.length === 0 && (
+        <p className="px-2.5 py-3 text-body text-ink-4">Nothing matches &ldquo;{query}&rdquo;.</p>
+      )}
       {options.map((option, i) => {
         const selected = option.value === value;
         return (
@@ -209,10 +244,8 @@ export function SelectMenu({
             }
             return;
           }
-          if (event.key === "Escape" || event.key === "Tab") { setOpen(false); return; }
-          if (event.key === "ArrowDown") { event.preventDefault(); setActive((a) => Math.min(options.length - 1, a + 1)); }
-          if (event.key === "ArrowUp") { event.preventDefault(); setActive((a) => Math.max(0, a - 1)); }
-          if ((event.key === "Enter" || event.key === " ") && options[active]) { event.preventDefault(); choose(options[active].value); }
+          if (event.key === " " && options[active]) { event.preventDefault(); choose(options[active].value); return; }
+          onMenuKeys(event);
         }}
         className={cn(
           "focus-ring group flex w-full cursor-pointer items-center justify-between border bg-card text-left transition disabled:cursor-not-allowed disabled:opacity-50",

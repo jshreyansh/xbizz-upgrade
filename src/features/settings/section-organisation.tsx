@@ -10,17 +10,10 @@ import { Text } from "@/components/ui/text";
 import { Chip } from "@/components/ui/chip";
 import { Stack } from "@/components/ui/stack";
 import { Button } from "@/components/ui/button";
-import { listWorkspaces, orgPeople, useSettingsStore, type Sector, type UseCase } from "@/features/settings/settings-store";
+import { listWorkspaces, orgPeople, pendingConversion, useSettingsStore, type Sector } from "@/features/settings/settings-store";
 import { SettingsCard, SettingRow } from "@/features/settings/settings-parts";
 import { CreateWorkspaceModal } from "@/features/settings/workspace-modals";
-
-const ACCOUNT_OPTIONS: SelectOption[] = [
-  { value: "company:Pharma", label: "Life Sciences Company · Pharma" },
-  { value: "company:Biotech", label: "Life Sciences Company · Biotech" },
-  { value: "company:Medtech", label: "Life Sciences Company · Medtech" },
-  { value: "agency", label: "Agency" },
-  { value: "personal", label: "Personal Use" },
-];
+import { companiesFor } from "@/features/onboarding/life-sciences-companies";
 
 /**
  * The company above its workspaces. Organisation admins only: they create,
@@ -35,13 +28,16 @@ export function SectionOrganisation() {
   const people = orgPeople(s).filter((p) => p.status === "active");
   /* An agency is the organisation above its client workspaces. */
   const agency = s.accountType === "agency";
-  const accountValue = agency ? "agency" : s.useCase === "personal" ? "personal" : `company:${s.sector ?? "Pharma"}`;
+  const accountLabel = agency ? "Agency" : s.useCase === "personal" ? "Personal Use" : `Life Sciences Company · ${s.sector ?? "Pharma"}`;
+  const conversion = pendingConversion(s);
   const [creating, setCreating] = useState(false);
-  const [naming, setNaming] = useState<{ value: string; name: string } | null>(null);
-  const applyAccountType = (v: string, orgName?: string) => {
-    const [use, sector] = v.split(":") as [UseCase, Sector | undefined];
-    s.setAccountType(use === "agency" ? "agency" : "lifesciences", sector);
-    useSettingsStore.setState({ useCase: use, ...(orgName ? { orgName, legalEntity: orgName } : {}) });
+  /* A life sciences company names itself from the official list only. A name
+     from before the list (the demo's) stays shown until someone changes it. */
+  const isCompany = !agency && s.useCase !== "personal";
+  const sector: Sector = s.sector ?? "Pharma";
+  const companyOptions = (sec: Sector, current?: string) => {
+    const list = companiesFor(sec);
+    return current && !list.includes(current) ? [{ value: current, label: current, hint: "Not on the list: choose your company" }, ...list] : list;
   };
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [domain, setDomain] = useState("");
@@ -64,26 +60,43 @@ export function SectionOrganisation() {
       >
         <div>
           <SettingRow label={agency ? "Agency Name" : "Organisation Name"} htmlFor="org-name">
-            <Field
-              id="org-name"
-              value={s.orgName}
-              onChange={(e) => s.setOrgName(e.target.value)}
-              className="text-body"
-            />
+            {isCompany ? (
+              <SelectMenu
+                size="md"
+                searchable
+                ariaLabel="Organisation Name"
+                searchPlaceholder="Search companies…"
+                placeholder="Choose your company"
+                value={s.orgName}
+                options={companyOptions(sector, s.orgName)}
+                onChange={(v) => s.setOrgName(v)}
+              />
+            ) : (
+              <Field
+                id="org-name"
+                value={s.orgName}
+                onChange={(e) => s.setOrgName(e.target.value)}
+                className="text-body"
+              />
+            )}
           </SettingRow>
-          {/* Answered in onboarding; an organisation admin changes it here as a solo account grows into a team or a company. */}
-          <SettingRow label="Account Type" hint="Sets the workflows you see">
-            <SelectMenu
-              size="md"
-              ariaLabel="Account Type"
-              value={accountValue}
-              options={ACCOUNT_OPTIONS}
-              onChange={(v) => {
-                /* A personal account has no organisation name yet; growing into a company or agency asks for one. */
-                if (s.useCase === "personal" && v !== "personal") { setNaming({ value: v, name: "" }); return; }
-                applyAccountType(v);
-              }}
-            />
+          {/* Set in onboarding. It changes only by upgrading: a Personal account
+              choosing Team or Enterprise in the pricing pop-up converts (2026-12-07). */}
+          <SettingRow label="Account Type" hint={s.useCase === "personal" ? "Upgrading to Team or Enterprise converts it" : "Sets the workflows you see"}>
+            <div className="flex flex-wrap items-center gap-2">
+              <Text size="body" weight="semibold">{accountLabel}</Text>
+              {conversion && (
+                <Chip tone="warn" size="sm">
+                  Converting to {conversion.to === "agency" ? "Agency" : `Life Sciences Company · ${conversion.sector ?? "Pharma"}`} ({conversion.name}) · pending
+                </Chip>
+              )}
+              {/* Prototype: stands in for SwishX's team confirming the request, so the converted account can be walked. */}
+              {conversion && (
+                <Button size="sm" variant="secondary" onClick={s.confirmConversion}>
+                  Confirm as SwishX <Chip tone="warn" size="xs">Prototype</Chip>
+                </Button>
+              )}
+            </div>
           </SettingRow>
           <SettingRow label="Legal Entity" hint="Used on invoices" htmlFor="org-entity">
             <Field id="org-entity" value={s.legalEntity} onChange={(e) => s.setWorkspaceField("legalEntity", e.target.value)} className="text-body" />
@@ -218,32 +231,6 @@ export function SectionOrganisation() {
         </div>
       </SettingsCard>
 
-      <Modal
-        open={!!naming}
-        onClose={() => setNaming(null)}
-        title={naming?.value === "agency" ? "Name Your Agency" : "Name Your Company"}
-        description="Your account becomes an organisation. Your team joins it, and your workspaces sit inside it."
-        size="sm"
-        footer={
-          <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setNaming(null)}>Cancel</Button>
-            <Button
-              size="sm"
-              disabled={!naming || naming.name.trim().length < 2}
-              onClick={() => { if (naming) { applyAccountType(naming.value, naming.name.trim()); setNaming(null); } }}
-            >
-              Save
-            </Button>
-          </div>
-        }
-      >
-        <Field
-          label={naming?.value === "agency" ? "Agency Name" : "Company Name"}
-          value={naming?.name ?? ""}
-          onChange={(e) => setNaming((n) => (n ? { ...n, name: e.target.value } : n))}
-          autoFocus
-        />
-      </Modal>
       {creating && <CreateWorkspaceModal open onClose={() => setCreating(false)} />}
       {addingAdmin && (
         <AddOrgAdminModal

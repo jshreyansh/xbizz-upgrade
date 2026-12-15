@@ -1,0 +1,107 @@
+import type { Sector } from "@/features/settings/settings-store";
+
+/**
+ * The official companies a life sciences account can be. The account names
+ * itself from this list only, so every company account maps to a company we
+ * target. Grouped by the sector picked in onboarding and Settings.
+ *
+ * Prototype list: the real one comes from sales' target-account list.
+ */
+export const LIFE_SCIENCES_COMPANIES: Record<Sector, readonly string[]> = {
+  Pharma: [
+    "AbbVie",
+    "Almirall",
+    "Astellas Pharma",
+    "AstraZeneca",
+    "Bausch Health",
+    "Bayer",
+    "Boehringer Ingelheim",
+    "Bristol Myers Squibb",
+    "Chugai Pharmaceutical",
+    "Daiichi Sankyo",
+    "Dr. Reddy's Laboratories",
+    "Eisai",
+    "Eli Lilly and Company",
+    "Ferring Pharmaceuticals",
+    "GSK",
+    "Grünenthal",
+    "Ipsen",
+    "Johnson & Johnson Innovative Medicine",
+    "Leo Pharma",
+    "Lundbeck",
+    "Menarini Group",
+    "Merck & Co. (MSD)",
+    "Merck KGaA",
+    "Novartis",
+    "Novo Nordisk",
+    "Otsuka Pharmaceutical",
+    "Pfizer",
+    "Recordati",
+    "Roche",
+    "Sanofi",
+    "Servier",
+    "Sun Pharmaceutical",
+    "Takeda",
+    "Teva Pharmaceuticals",
+    "UCB",
+    "Viatris",
+  ],
+  Biotech: [
+    "Alnylam Pharmaceuticals",
+    "Amgen",
+    "argenx",
+    "Ascendis Pharma",
+    "BeiGene",
+    "Biogen",
+    "BioMarin Pharmaceutical",
+    "BioNTech",
+    "CSL Behring",
+    "Exelixis",
+    "Galapagos",
+    "Genmab",
+    "Gilead Sciences",
+    "Incyte",
+    "Insmed",
+    "Ionis Pharmaceuticals",
+    "Jazz Pharmaceuticals",
+    "Moderna",
+    "Neurocrine Biosciences",
+    "Regeneron Pharmaceuticals",
+    "Sarepta Therapeutics",
+    "Seagen",
+    "Sobi",
+    "United Therapeutics",
+    "Vertex Pharmaceuticals",
+  ],
+  Medtech: [
+    "Abbott",
+    "Alcon",
+    "Baxter International",
+    "BD (Becton, Dickinson and Company)",
+    "Boston Scientific",
+    "Coloplast",
+    "Dexcom",
+    "Edwards Lifesciences",
+    "Fresenius Medical Care",
+    "GE HealthCare",
+    "Getinge",
+    "Hologic",
+    "Insulet",
+    "Intuitive Surgical",
+    "Medtronic",
+    "Olympus",
+    "Philips",
+    "ResMed",
+    "Siemens Healthineers",
+    "Smith & Nephew",
+    "Stryker",
+    "Terumo",
+    "Zimmer Biomet",
+  ],
+};
+
+export const companiesFor = (sector: Sector): readonly string[] => LIFE_SCIENCES_COMPANIES[sector];
+
+/** The name stays only if it is on the sector's list; anything else must be picked again. */
+export const listedCompany = (sector: Sector, name: string | undefined): string =>
+  name && LIFE_SCIENCES_COMPANIES[sector].includes(name) ? name : "";

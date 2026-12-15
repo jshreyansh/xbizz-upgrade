@@ -39,19 +39,34 @@ To try another plan on a new account, open **Settings → Billing and Usage → 
 - **Then onboarding runs inside the app**, as pop-ups over Home:
   1. **Welcome** with confetti: "Workspace Created".
   2. **What will you use it for?** Personal, An Agency (asks for the agency name), or A Life
-     Sciences Company (Pharma, Biotech or Medtech, plus the company name). Personal never
-     asks for an organisation name.
+     Sciences Company (Pharma, Biotech or Medtech, plus the company, picked from a searchable list of
+     official companies for that sector; it can't be typed). Personal never asks for an
+     organisation name.
   3. **How did you hear about us?** This step can be skipped.
   4. **Pricing.** It recommends Team for agencies and companies, Pro for personal use. Closing
      it keeps you on **Free with 150 credits**.
-- You can change the account type later in **Settings → Organisation**.
+- The account type is read-only in **Settings → Organisation**. A Personal account changes
+  type only by upgrading to Team or Enterprise (see section 2).
 
 **Try it:** sign up as in section 0. Pick Personal once and An Agency once, and check that
-only the agency asks for a name.
+only the agency asks for a name. Pick A Life Sciences Company to see the company list.
 
 ---
 
 ## 2. Plans, credits and the cost step
+
+**Personal accounts convert to reach Team or Enterprise.** Personal Use can buy only Free,
+Starter, Pro and Max. Choosing Team or Enterprise in the pricing pop-up opens three steps:
+Agency or Life Sciences Company → its name → payment (Team) or a request (Enterprise).
+- **Until SwishX confirms it,** the account stays Personal and team features stay off. The
+  status shows in notifications, pricing and Settings → Organisation. Team is paid at this
+  point, so its credits are usable straight away and the sidebar reads "Team · Converting".
+- **Once confirmed,** the account takes its new type, name and plan, and team features turn on.
+- **Try it:** on a new Personal account, choose Team in pricing and finish the steps. Then open
+  Settings → Organisation and click **Confirm as SwishX**. That button is prototype only: in
+  the product, SwishX's team confirms from their side.
+
+**The sidebar credits row** opens a Credit Summary: used, available, total and a link to billing.
 
 **Plans** come from the pricing sheet:
 
@@ -155,8 +170,9 @@ library**: 11 products, 3 diseases, sample characters and voices.
 
 ## 5. Permissions: what depends on account type, and what depends on plan
 
-**Only the plan tier changes what people see.** Account type (Personal, Agency, Life
-Sciences) changes wording and the organisation setup, not roles or features.
+**The plan tier changes what people see.** Account type decides which plans an account can
+have: Team and Enterprise are for Agency and Life Sciences only, so Personal never has the
+team features below. Otherwise it changes wording and the organisation setup.
 
 | | Individual plans (Free, Starter, Pro, Max) | Team and Enterprise |
 |---|---|---|
@@ -199,7 +215,7 @@ Sciences) changes wording and the organisation setup, not roles or features.
 
 | Section | Who sees it | What's new |
 |---|---|---|
-| **Organisation** | Org admins | Change account type (Personal, Agency, Life Sciences). Switching from Personal asks for a name. The workspace list and New Workspace (limited by plan) are here |
+| **Organisation** | Org admins | Account type, read-only, with any pending conversion. A life sciences company picks its name from the official list. The workspace list and New Workspace (limited by plan) are here |
 | **Workspace Profile** | Workspace admins | Name, markets, therapy areas |
 | **Workspace Brand Kit** | Brand Kit view | The fallback for every asset. Disease projects point here |
 | **User Profile** | Everyone | Your details and notifications |

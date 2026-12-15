@@ -265,7 +265,7 @@ const SEED_ORG: Pick<SettingsState, (typeof ORG_KEYS)[number]> = {
 
 /** What makes up a whole account: its organisation fields and its current workspace. */
 const ACCOUNT_KEYS = [
-  "accountType", "sector", "useCase", "heardFrom", "plan", "orgName", "allowedDomains", "orgAdminIds", "archivedWorkspaceIds", "stash", "legalEntity",
+  "accountType", "sector", "useCase", "heardFrom", "plan", "conversion", "orgName", "allowedDomains", "orgAdminIds", "archivedWorkspaceIds", "stash", "legalEntity",
   ...BILLING_KEYS, ...ORG_KEYS, ...SLICE_KEYS,
 ] as const;
 export type AccountSnapshot = Pick<SettingsState, (typeof ACCOUNT_KEYS)[number]>;
@@ -385,6 +385,15 @@ interface SettingsState {
   heardFrom?: string;
   /** The plan chosen in the pricing pop-up; closing it is the Free plan. */
   plan?: { id: PlanId; billing: Billing };
+  /**
+   * A Personal account asking to become an agency or a life sciences company,
+   * which it must to be on Team or Enterprise. Asked from the pricing pop-up
+   * only; pending until SwishX confirms it (decided 2026-12-07).
+   */
+  conversion?: AccountConversion;
+  requestConversion: (c: Omit<AccountConversion, "requestedAt">) => void;
+  /** SwishX confirms the request: the account takes its new type, name and plan. */
+  confirmConversion: () => void;
   /** A new account's first visit: the questions, then pricing. Cleared once both are done. */
   onboarding: "welcome" | "questions" | "pricing" | null;
   /** Onboarding step one: what the account is for, and the organisation's name. Personal use carries the person's name. */
@@ -612,7 +621,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       members: [me], invites: [], joinRequests: [], roles, chains: [],
       expiryWarnDays: 30, autoArchive: true, pronunciations: [],
       /* No credits until a plan is chosen; closing pricing is the Free plan. */
-      plan: undefined, planName: "Free", renewsOn: "", creditBalance: 0,
+      plan: undefined, conversion: undefined, planName: "Free", renewsOn: "", creditBalance: 0,
       usage: [], topUps: [], invoices: [], topUpRequests: [],
       paymentMethod: null, taxId: "", billingAddress: "", promoDismissed: false,
       integrationStatus: { veeva: "not-connected", teams: "not-connected", imessage: "not-connected" },
@@ -625,6 +634,25 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     });
   },
   setAccountType: (accountType, sector) => set({ accountType, sector: accountType === "agency" ? undefined : sector }),
+  conversion: undefined,
+  requestConversion: (c) => set({ conversion: { ...c, requestedAt: "Just now" } }),
+  confirmConversion: () => set((s) => {
+    const c = pendingConversion(s);
+    if (!c) return s;
+    /* Team was paid for, and its credits given, when it was requested. Enterprise starts now. */
+    const started = s.plan?.id === c.plan;
+    return {
+      useCase: c.to === "agency" ? "agency" : "company",
+      accountType: c.to,
+      sector: c.to === "agency" ? undefined : c.sector,
+      orgName: c.name,
+      legalEntity: c.name,
+      plan: started ? s.plan : { id: c.plan, billing: "annual" },
+      /* Enterprise credits are agreed in the quote, so the balance carries over until then. */
+      creditBalance: started ? s.creditBalance : Math.max(s.creditBalance, planCredits(c.plan, "annual")),
+      roles: withTeamRoles(s.roles),
+    };
+  }),
   onboarding: null,
   answerUse: ({ useCase, sector, orgName }) => set((s) => {
     const name = useCase === "personal" ? `${s.firstName} ${s.lastName}`.trim() : orgName?.trim() || s.orgName;
@@ -643,8 +671,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       /* Moving up to Team or Enterprise brings the team roles (reviewers and
          the rest) alongside whatever the workspace already has. Moving down
          keeps every role, since people hold them; the review areas just hide. */
-      const roles = team && !isTeamPlan(s)
-        ? [...s.roles, ...DEFAULT_ROLES.filter((d) => !s.roles.some((r) => r.name === d.name)).map((r) => ({ ...r, permissions: [...r.permissions] }))]
+      const roles = team && s.useCase !== "personal" && !isTeamPlan(s)
+        ? withTeamRoles(s.roles)
         : s.roles;
       return { plan: { id, billing }, roles, creditBalance: planCredits(id, billing), onboarding: null };
     }),
@@ -1040,6 +1068,25 @@ export function orgPeople(s: Pick<SettingsState, "members" | "stash">): Member[]
 export type AccountType = "lifesciences" | "agency";
 export type Sector = "Pharma" | "Biotech" | "Medtech";
 
+export interface AccountConversion {
+  to: AccountType;
+  /** The agency's name, or the official company's. */
+  name: string;
+  sector?: Sector;
+  plan: PlanId;
+  requestedAt: string;
+}
+
+/** The conversion still waiting on SwishX. Once confirmed the account is no longer Personal, and the request is only history. */
+export const pendingConversion = (s: Pick<SettingsState, "conversion" | "useCase">): AccountConversion | undefined =>
+  s.useCase === "personal" ? s.conversion : undefined;
+
+/** The team roles (reviewers and the rest) alongside whatever the workspace already has. */
+const withTeamRoles = (roles: SettingsState["roles"]): SettingsState["roles"] => [
+  ...roles,
+  ...DEFAULT_ROLES.filter((d) => !roles.some((r) => r.name === d.name)).map((r) => ({ ...r, permissions: [...r.permissions] })),
+];
+
 /** What SwishX is for, from onboarding: decides the account type and the plan we recommend. */
 export type UseCase = "company" | "agency" | "personal";
 
@@ -1066,8 +1113,8 @@ export function existingAccountFor(s: SettingsState, email: string) {
 /** Every account, the one on screen first: for the prototype's account switch. */
 export function listAccounts(s: SettingsState) {
   return [
-    { id: s.accountId, name: s.orgName, type: s.accountType, sector: s.sector, current: true },
-    ...Object.entries(s.otherAccounts).map(([id, a]) => ({ id, name: a.orgName, type: a.accountType, sector: a.sector, current: false })),
+    { id: s.accountId, name: s.orgName, type: s.accountType, sector: s.sector, personal: s.useCase === "personal", current: true },
+    ...Object.entries(s.otherAccounts).map(([id, a]) => ({ id, name: a.orgName, type: a.accountType, sector: a.sector, personal: a.useCase === "personal", current: false })),
   ];
 }
 
@@ -1142,7 +1189,11 @@ export function useMyName(): string {
  * The plan is the organisation's. A new account with no plan is Free. The
  * seeded demo has no plan id and is a team account.
  */
-export function isTeamPlan(s: Pick<SettingsState, "plan" | "workspaceId">): boolean {
+export function isTeamPlan(s: Pick<SettingsState, "plan" | "workspaceId" | "useCase">): boolean {
+  /* Team features are for agencies and life sciences companies. A Personal
+     account reaches Team only by converting, and stays individual until
+     SwishX confirms the conversion. */
+  if (s.useCase === "personal") return false;
   if (s.plan) return s.plan.id === "team" || s.plan.id === "enterprise";
   return isSeededWorkspace(s.workspaceId);
 }
@@ -1169,7 +1220,7 @@ export interface Seats {
  * only view and comment (see isGuestAccess). Pending invites hold a seat;
  * deactivated people don't.
  */
-export function seatsOf(s: Pick<SettingsState, "plan" | "workspaceId" | "members" | "invites">): Seats {
+export function seatsOf(s: Pick<SettingsState, "plan" | "workspaceId" | "useCase" | "members" | "invites">): Seats {
   const id = planIdOf(s);
   const limits = PLAN_LIMITS[id];
   const people = [
@@ -1187,7 +1238,8 @@ export function useSeats(): Seats {
   const workspaceId = useSettingsStore((s) => s.workspaceId);
   const members = useSettingsStore((s) => s.members);
   const invites = useSettingsStore((s) => s.invites);
-  return seatsOf({ plan, workspaceId, members, invites });
+  const useCase = useSettingsStore((s) => s.useCase);
+  return seatsOf({ plan, workspaceId, useCase, members, invites });
 }
 
 /** The org's plan id. A new account with no plan is Free; the seeded demo is Enterprise. */
