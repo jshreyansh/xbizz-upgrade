@@ -65,7 +65,7 @@ function codeFor(disease: string, n: number): string {
   return `${letters}-D${String(n).padStart(2, "0")}`;
 }
 
-export function diseaseClaims(dossier: TherapyDossier): DiseaseClaim[] {
+export function diseaseClaims(dossier: Pick<TherapyDossier, "id" | "disease" | "status">): DiseaseClaim[] {
   if (dossier.status === "making") return [];
   return (CLAIMS[dossier.id] ?? generic(dossier.disease)).map((c, i) => ({
     ...c,

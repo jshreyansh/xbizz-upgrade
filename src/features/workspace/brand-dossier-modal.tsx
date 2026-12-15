@@ -479,6 +479,12 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
     return selectedDiseaseIds.length > 1 ? `${first} +${selectedDiseaseIds.length - 1}` : first;
   })();
 
+  /* What an email can be for depends on this: a disease email names no product. */
+  const emailTherapy = isEmail && sourceMode === "disease" ? groundingLabel || null : null;
+  useEffect(() => {
+    if (open && isEmail) useEmailStore.getState().setAbout({ therapy: emailTherapy });
+  }, [open, isEmail, emailTherapy]);
+
   const suggestedName = (() => {
     if (!groundingLabel) return "";
     /* The tile's name, unless the kind of ad changed away from it. */
@@ -703,15 +709,16 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
       /* SwishX pre-picks the piece a follow-up is built from; the plan can change it. */
       const about = useEmailStore.getState();
       const brandName = selectedBrand?.name ?? groundingLabel;
-      const piece = suggestedPiece(brandName, about.audience, about.purpose);
+      /* A disease email links no product pieces. */
+      const piece = emailTherapy ? null : suggestedPiece(brandName, about.audience, about.purpose);
       about.start({
         audience: about.audience,
         sender: about.sender,
         purpose: about.purpose,
         startPiece: piece,
-        attached: piece ? [piece] : approvedPieces(brandName, about.audience).slice(0, 2).map((pc) => pc.id),
+        attached: emailTherapy ? [] : piece ? [piece] : approvedPieces(brandName, about.audience).slice(0, 2).map((pc) => pc.id),
         media: [],
-        therapy: sourceMode === "disease" ? groundingLabel : null,
+        therapy: emailTherapy,
       });
       setTopicsStore([]);
       const area = therapyAreas[0];

@@ -1,8 +1,9 @@
-import type { ReactNode } from "react";
 import { AD_PLACEMENTS, adClaims } from "@/features/workspace/ad-options";
 import { LIBRARY_ASSETS, type LibraryAsset } from "@/features/content-library/content-library-data";
 import { useSettingsStore } from "@/features/settings/settings-store";
 import { isSeededWorkspace } from "@/features/settings/demo-seed";
+import type { EmailPlatform } from "@/features/settings/settings-types";
+import type { DiseaseClaim } from "@/features/therapy-library/disease-extras";
 
 /**
  * Email: what a marketer builds for others to send.
@@ -17,31 +18,61 @@ import { isSeededWorkspace } from "@/features/settings/demo-seed";
 export type EmailAudience = "HCP" | "PT_Committee" | "Patient" | "Consumer";
 export type EmailSender = "rep" | "msl" | "hq" | "support";
 export type EmailPurpose =
-  | "followup" | "newdata" | "launch" | "congress" | "access" | "medq" | "pub" | "mslcongress"
+  | "education" | "followup" | "newdata" | "launch" | "congress" | "access" | "medq" | "pub" | "mslcongress"
   | "formulary" | "value"
   | "onboarding" | "savings" | "adherence" | "supportfu"
   | "awareness" | "signup";
 
 export interface EmailRepEdit {
   note: boolean;
-  blocks: boolean;
+  /** The sender can leave out the documents marked Optional. */
   piece: boolean;
-  reorder: boolean;
-  noteCharLimit?: number;
+}
+
+/** Text only, or text with images. It sets the cost, so it starts unpicked. */
+export type EmailKind = "text" | "rich";
+
+/**
+ * What the sending platforms chosen in Settings let a sender change. With more
+ * than one, the stricter limit wins: one email goes to all of them.
+ *
+ * Checked against Veeva and Salesforce documentation on 2026-12-15; sources
+ * are in docs/handoff/approved-email.
+ */
+export interface PlatformRules {
+  /** Nothing chosen in Settings yet. */
+  unset: boolean;
+  /** Only a plain HTML file goes out, so nothing in it can be offered as a choice. */
+  fileOnly: boolean;
+  veeva: boolean;
+  salesforce: boolean;
+  html: boolean;
+  /** Longest personal note, or null when the platform documents no limit. */
+  noteLimit: number | null;
+}
+
+export function platformRules(platforms: EmailPlatform[]): PlatformRules {
+  const veeva = platforms.includes("veeva");
+  const salesforce = platforms.includes("sfdc");
+  const html = platforms.includes("html");
+  return { unset: platforms.length === 0, fileOnly: html && !veeva && !salesforce, veeva, salesforce, html, noteLimit: veeva ? 255 : null };
 }
 
 export interface EmailBlockRule {
-  /** Mandatory means locked in template: sales rep cannot deselect or omit this block. Default true. */
+  /** Mandatory is fixed in the template: the sender can't leave it out. Optional is theirs to choose. */
   mandatory: boolean;
-  /** Editable means sales rep can add a personalized note or commentary within this block. Default false (locked MLR text). */
+  /** The sender can add a note inside the block. Only a Mandatory block can have one: Veeva has no notes inside optional blocks. */
   editable: boolean;
 }
 
-export function getBlockRule(
-  rules: Record<string, EmailBlockRule> | undefined,
-  blockId: string
-): EmailBlockRule {
-  return rules?.[blockId] ?? { mandatory: true, editable: false };
+/**
+ * What the marketer set for a block, or its default: the lead block always
+ * goes, and the sender can leave out the rest. An email sent exactly as
+ * approved (head office, or a platform with no choices) sends every block.
+ */
+export function blockRule(stored: EmailBlockRule | undefined, isLead: boolean, fixed: boolean): EmailBlockRule {
+  const mandatory = fixed || (stored?.mandatory ?? isLead);
+  return { mandatory, editable: !fixed && mandatory && !!stored?.editable };
 }
 
 export interface EmailTypographyStyles {
@@ -68,102 +99,33 @@ export const DEFAULT_EMAIL_STYLES: EmailTypographyStyles = {
 
 export type EmailChannel = "veeva" | "oce" | "sfdc" | "sfmc" | "hubspot" | "braze" | "html";
 
-export interface EmailChannelDef {
-  id: EmailChannel;
-  name: string;
-  sub: string;
-  category: "crm" | "marketing" | "custom";
-  tokens: string;
-  complianceTag: string;
-  hint: string;
-  recommendedFor: (audience: EmailAudience, sender: EmailSender) => boolean;
-}
-
-export const EMAIL_CHANNELS: EmailChannelDef[] = [
-  {
-    id: "veeva",
-    name: "Veeva Vault CRM",
-    sub: "Vault CRM + PromoMats Approved Email",
-    category: "crm",
-    tokens: "{{insertEmailFragments}}, {{customText}}, {{$VaultDocID}}",
-    complianceTag: "Field Rep and MSL Approved Email",
-    hint: "Uses Veeva fragment architecture, MLR locking tokens, and Vault Doc IDs.",
-    recommendedFor: (a, s) => a === "HCP" && s !== "hq",
-  },
-  {
-    id: "hubspot",
-    name: "HubSpot",
-    sub: "Marketing Hub and Sales CRM Email Sequences",
-    category: "marketing",
-    tokens: "{{contact.firstname}}, {{personal_token}}, {{unsubscribe_link}}",
-    complianceTag: "Inbound Marketing and Sales Sequences",
-    hint: "Compatible with HubSpot personalisation tokens and responsive email templates.",
-    recommendedFor: () => false,
-  },
-  {
-    id: "sfmc",
-    name: "Salesforce Marketing Cloud",
-    sub: "SFMC Journeys and Email Studio",
-    category: "marketing",
-    tokens: "%%FirstName%%, %%SenderNote%%, %%unsub_center_url%%",
-    complianceTag: "Enterprise Marketing Automation",
-    hint: "Uses AMPScript variables and enterprise subscriber management.",
-    recommendedFor: (a, s) => (a === "Patient" || a === "Consumer") && s === "hq",
-  },
-  {
-    id: "oce",
-    name: "IQVIA OCE",
-    sub: "OCE Personal compliant approved email",
-    category: "crm",
-    tokens: "{{OCE_Personal}}, {{doc_id}}, {{opt_in}}",
-    complianceTag: "Life Sciences Field Engagement",
-    hint: "Dynamic fragment architecture for OCE commercial field teams.",
-    recommendedFor: () => false,
-  },
-  {
-    id: "sfdc",
-    name: "Salesforce Life Sciences Cloud",
-    sub: "HCP engagement and hybrid commercial teams",
-    category: "crm",
-    tokens: "{{recipient.Name}}, {{rep.Signature}}",
-    complianceTag: "Commercial Life Sciences",
-    hint: "Next-generation Salesforce Life Sciences Cloud Approved Email.",
-    recommendedFor: () => false,
-  },
-  {
-    id: "braze",
-    name: "Braze",
-    sub: "Customer engagement platform and lifecycle campaigns",
-    category: "marketing",
-    tokens: "{{${first_name}}}, {{campaign_id}}",
-    complianceTag: "Consumer Lifecycle Engagement",
-    hint: "Liquid syntax personalisation and mobile cross-channel delivery.",
-    recommendedFor: () => false,
-  },
-  {
-    id: "html",
-    name: "HTML Package",
-    sub: "Universal ZIP with inline CSS, assets and tracking labels",
-    category: "custom",
-    tokens: "Standards-compliant responsive HTML package",
-    complianceTag: "Agency and Custom ESP Handoff",
-    hint: "Portable production package tested across Outlook, Gmail, and Apple Mail.",
-    recommendedFor: () => false,
-  },
+/**
+ * Where approved emails are sent from. An admin picks one or several once, in
+ * Settings → Integrations, and every email's Share window offers a download
+ * for each (decided 2026-12-15). No project asks.
+ */
+export const EMAIL_PLATFORMS: Array<{ id: EmailPlatform; name: string; how: string }> = [
+  { id: "veeva", name: "Veeva Vault CRM", how: "Reps send it from Vault CRM. You upload it to PromoMats for MLR review." },
+  { id: "sfdc", name: "Salesforce Life Sciences Cloud", how: "Reps send it from Life Sciences Cloud. An administrator loads the package." },
+  { id: "html", name: "HTML Package", how: "An HTML file with its images, for an agency or any other platform." },
 ];
 
-export function defaultChannelFor(audience: EmailAudience, sender: EmailSender): EmailChannel {
-  if ((audience === "HCP" || audience === "PT_Committee") && sender !== "hq") return "veeva";
-  if (audience === "Patient" || audience === "Consumer" || sender === "hq") return "sfmc";
-  return "veeva";
+/** "Veeva Vault CRM, Salesforce Life Sciences Cloud and HTML Package" */
+export const platformNames = (ids: EmailPlatform[]) =>
+  ids.length === 0 ? "your sending platform" : new Intl.ListFormat("en-GB").format(ids.map((id) => EMAIL_PLATFORMS.find((p) => p.id === id)!.name));
+
+/** Whether an approval that ends on "14 Nov 2026" has ended. It holds to the end of that day. */
+export function approvalEnded(expires: string | undefined): boolean {
+  if (!expires) return false;
+  const end = new Date(expires);
+  end.setHours(23, 59, 59, 999);
+  return end.getTime() < Date.now();
 }
 
-export function defaultChannelsFor(audience: EmailAudience, sender: EmailSender): EmailChannel[] {
-  return [defaultChannelFor(audience, sender)];
+/** Whether an approval ends within 90 days, so it's worth a warning. */
+export function approvalEndsSoon(expires: string | undefined): boolean {
+  return !!expires && !approvalEnded(expires) && new Date(expires).getTime() - Date.now() < 90 * 24 * 60 * 60 * 1000;
 }
-
-/** Today, for approvals that are about to end. */
-export const EMAIL_TODAY = "2 Nov 2026";
 
 export const EMAIL_AUDIENCES: EmailAudience[] = ["HCP", "PT_Committee"];
 export const AUDIENCE_LABEL: Record<EmailAudience, { title: string; hint: string }> = {
@@ -206,7 +168,7 @@ const SENDERS: Record<EmailSender, SenderDef> = {
     hint: "Adds a personal note and picks from approved promotional blocks.",
     signoff: ["Priya Menon", "Specialty Representative"],
     address: "priya.menon@corvane.com",
-    sampleNote: "Good to see you at Tuesday's tumour board. Here is the data you asked about.",
+    sampleNote: "Good to see you on Tuesday. Here is the information we talked about.",
   },
   msl: {
     label: "MSL",
@@ -257,6 +219,8 @@ export const sendersFor = (audience: EmailAudience): EmailSender[] =>
 /** The ones who write their own note and pick blocks; head office sends as it is. */
 export const isPersonalSender = (s: EmailSender) => s !== "hq";
 
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
 interface PurposeDef {
   label: string;
   subtitle: string;
@@ -268,13 +232,25 @@ interface PurposeDef {
   subjects: (brand: string, condition: string) => string[];
   /** About the condition only: no product named, so no safety information. */
   unbranded?: boolean;
+  /** The same email about a disease: its own words, with no product in them. Without this, or `unbranded`, a disease email can't be for this. */
+  disease?: Pick<PurposeDef, "subtitle" | "cta"> & { opening: (condition: string) => string; subjects: (condition: string) => string[] };
 }
 
 export const EMAIL_PURPOSES: Record<EmailPurpose, PurposeDef> = {
+  education: {
+    label: "Disease Education", subtitle: "About the condition, with no product named", audience: "HCP", senders: ["rep", "msl", "hq"], cta: "Read the disease overview", unbranded: true,
+    opening: (_b, c) => `Here is a short update on recognising and managing ${c}.`,
+    subjects: (_b, c) => [`Recognising ${c} earlier`, `${cap(c)}: what to look for`, `An update on ${c}`],
+  },
   followup: {
     label: "Meeting Follow-Up", subtitle: "After a rep visit, with the piece they showed", audience: "HCP", senders: ["rep"], cta: "Book a follow-up",
     opening: (b) => `Thank you for your time. As promised, here is the ${b} information we discussed.`,
     subjects: (b) => [`Following up on our ${b} conversation`, `The ${b} data we discussed`, `Your ${b} leave-behind, as promised`],
+    disease: {
+      subtitle: "After a visit, about the condition you discussed", cta: "Book a follow-up",
+      opening: (c) => `Thank you for your time. As promised, here is the information on ${c} we discussed.`,
+      subjects: (c) => [`Following up on our ${c} conversation`, `The ${c} information we discussed`, "Thank you for your time"],
+    },
   },
   newdata: {
     label: "New Data", subtitle: "A new result or follow-up analysis", audience: "HCP", senders: ["rep", "hq"], cta: "See the full results",
@@ -290,6 +266,11 @@ export const EMAIL_PURPOSES: Record<EmailPurpose, PurposeDef> = {
     label: "Congress Invite", subtitle: "An invitation to a symposium or booth", audience: "HCP", senders: ["rep", "hq"], cta: "Reserve a seat",
     opening: (b) => `You are invited to the ${b} industry symposium at this year's congress.`,
     subjects: (b) => [`Join us: ${b} symposium`, `Your seat at the ${b} symposium`, `${b} at congress: you're invited`],
+    disease: {
+      subtitle: "An invitation to a disease education session", cta: "Reserve a seat",
+      opening: (c) => `You are invited to a disease education session on ${c} at this year's congress.`,
+      subjects: (c) => [`Join us: ${c} education session`, `Your seat at the ${c} session`, `${cap(c)} at congress: you're invited`],
+    },
   },
   access: {
     label: "Access and Support", subtitle: "Copay, pharmacy and starting patients", audience: "HCP", senders: ["rep", "hq"], cta: "Contact patient support",
@@ -300,16 +281,31 @@ export const EMAIL_PURPOSES: Record<EmailPurpose, PurposeDef> = {
     label: "Answer a Medical Question", subtitle: "Reply to a doctor's unsolicited question", audience: "HCP", senders: ["msl"], cta: "Ask another question",
     opening: () => "Thank you for your question. The information you asked for is below.",
     subjects: (b) => [`Your question about ${b}`, `Medical information: ${b}`, `Re: your ${b} question`],
+    disease: {
+      subtitle: "Reply to a doctor's unsolicited question", cta: "Ask another question",
+      opening: () => "Thank you for your question. The information you asked for is below.",
+      subjects: (c) => [`Your question about ${c}`, `Medical information: ${c}`, `Re: your ${c} question`],
+    },
   },
   pub: {
     label: "Share a Publication", subtitle: "A paper or reprint a doctor asked for", audience: "HCP", senders: ["msl"], cta: "Request a discussion",
     opening: (b) => `As discussed, here is the primary publication for ${b}.`,
     subjects: (b) => [`${b} primary publication`, "The paper we discussed", `${b}: publication you asked for`],
+    disease: {
+      subtitle: "A paper or review a doctor asked for", cta: "Request a discussion",
+      opening: (c) => `As discussed, here is the publication on ${c}.`,
+      subjects: (c) => [`The ${c} publication you asked for`, "The paper we discussed", `${cap(c)}: recent publication`],
+    },
   },
   mslcongress: {
     label: "Congress Follow-Up", subtitle: "Presentations a doctor asked about", audience: "HCP", senders: ["msl"], cta: "Request a discussion",
     opening: (b) => `Here are the ${b} presentations from congress that you asked about.`,
     subjects: (b) => [`${b} presentations from congress`, `The ${b} poster you asked about`, "The congress data you asked about"],
+    disease: {
+      subtitle: "Sessions a doctor asked about", cta: "Request a discussion",
+      opening: (c) => `Here are the ${c} sessions from congress that you asked about.`,
+      subjects: (c) => [`${cap(c)} sessions from congress`, `The ${c} session you asked about`, "The congress sessions you asked about"],
+    },
   },
   formulary: {
     label: "Formulary Review", subtitle: "Ahead of a P&T or formulary decision", audience: "HCP", senders: ["rep", "hq"], cta: "Request the formulary kit",
@@ -353,12 +349,29 @@ export const EMAIL_PURPOSES: Record<EmailPurpose, PurposeDef> = {
   },
 };
 
-export const purposesFor = (sender: EmailSender, audience: EmailAudience): EmailPurpose[] => {
+/** Cost and formulary evidence goes to the committees that decide on it, never to ordinary doctors. */
+const COMMITTEE_ONLY: EmailPurpose[] = ["formulary", "value"];
+
+/** What this sender can write to this audience about, for a product or, unbranded, for a disease. */
+export const purposesFor = (sender: EmailSender, audience: EmailAudience, aboutDisease = false): EmailPurpose[] => {
   const targetAudience = audience === "PT_Committee" ? "HCP" : audience;
-  return (Object.keys(EMAIL_PURPOSES) as EmailPurpose[]).filter(
-    (id) => EMAIL_PURPOSES[id].audience === targetAudience && EMAIL_PURPOSES[id].senders.includes(sender)
-  );
+  const fits = (Object.keys(EMAIL_PURPOSES) as EmailPurpose[]).filter((id) => {
+    const def = EMAIL_PURPOSES[id];
+    if (def.audience !== targetAudience || !def.senders.includes(sender)) return false;
+    if (isProfessional(audience) && (aboutDisease ? !def.unbranded && !def.disease : def.unbranded)) return false;
+    return audience === "PT_Committee" || !COMMITTEE_ONLY.includes(id);
+  });
+  /* What a committee is usually sent comes first. */
+  return audience === "PT_Committee" ? fits.sort((a, b) => Number(COMMITTEE_ONLY.includes(b)) - Number(COMMITTEE_ONLY.includes(a))) : fits;
 };
+
+/** A purpose in the words this email uses: a disease email never names a product. */
+export function purposeDef(id: EmailPurpose, aboutDisease: boolean): PurposeDef {
+  const def = EMAIL_PURPOSES[id];
+  if (!aboutDisease || !def.disease) return def;
+  const d = def.disease;
+  return { ...def, subtitle: d.subtitle, cta: d.cta, unbranded: true, opening: (_b, c) => d.opening(c), subjects: (_b, c) => d.subjects(c) };
+}
 
 /** The prompt screen's examples, by who it is for and who sends it. */
 export function emailSamplePrompts(audience: EmailAudience, sender: EmailSender, purpose: EmailPurpose, subject: string, prescribers: string, condition: string, therapy?: string | null) {
@@ -443,7 +456,18 @@ export interface EmailBlock {
   group?: "dossier" | "piece" | "file" | "custom";
   /** Drafted from the user's own file: a new claim, reviewed by MLR. */
   newClaim?: boolean;
+  /** The file that renewed its approval, added in chat. */
+  renewedBy?: string;
 }
+
+/** What replaces an expired block's claim, or renews it. Everything else about the block stays. */
+export type EmailBlockFix = Partial<Omit<EmailBlock, "id" | "group">>;
+
+/** Approved claims that can take the place of one whose approval has ended. */
+export const replacementClaims = (brandName: string): Array<Pick<EmailBlock, "title" | "claimId" | "text" | "source">> => [
+  { title: "Dosing and administration", claimId: "CL-DA", text: `See the ${brandName} Prescribing Information for the recommended dose and how to adjust it.`, source: "Prescribing Information §2" },
+  { title: "Monitoring patients", claimId: "CL-MN", text: "Check blood counts before starting and during treatment.", source: "Prescribing Information §5" },
+];
 
 /**
  * Blocks drafted from what the plan added beyond the dossier: the approved
@@ -472,6 +496,11 @@ export function sourceBlocks(piecesOrPiece: EmailPiece[] | EmailPiece | undefine
       newClaim: true,
     })),
   ];
+}
+
+/** A disease email's blocks: what its dossier cites about the condition, with no product in it. */
+export function diseaseBlocks(claims: DiseaseClaim[]): EmailBlock[] {
+  return claims.map((c) => ({ id: c.id, title: c.section, claimId: c.code, text: c.text, source: c.source }));
 }
 
 const statOf = (text: string) => text.match(/\d+(\.\d+)?%/)?.[0];
@@ -531,7 +560,7 @@ export function emailBlocks(brandId: string, brandName: string, sender: EmailSen
       stat: statOf(c.text),
     })),
     { id: "b-longterm", title: "Durable responses", claimId: "CL-LT", text: "Responses were maintained through 3 years of follow-up.", source: `${trial} · 3-year extension`, stat: "3 yrs", expires: "14 Nov 2026" },
-    { id: "b-access", title: `${brandName} support`, claimId: "CL-SP", text: "Copay support and specialty pharmacy coordination for eligible patients.", source: `${brandName} support programme terms`, link: "Enrol a patient" },
+    { id: "b-access", title: `${brandName} support`, claimId: "CL-SP", text: "Copay support and specialty pharmacy coordination for eligible patients.", source: `${brandName} support programme terms`, link: "Enrol a patient", expires: "31 Jan 2027" },
   ];
 }
 
@@ -551,7 +580,36 @@ export interface EmailPiece {
   parentAdId?: string;
   adPlacementId?: string;
   cutdownName?: string;
+  /** The marketer's own file, not in the Content Library: new to MLR. */
+  upload?: EmailUpload;
 }
+
+/** A document uploaded for this email. */
+export interface EmailUpload {
+  id: string;
+  name: string;
+  size: number;
+  /** The file itself, as an object URL, so the Salesforce package can carry it. */
+  url: string;
+}
+
+/** An uploaded document as a piece, so it's listed, previewed and packaged like the approved ones. */
+export const uploadedPiece = (u: EmailUpload): EmailPiece => ({
+  id: u.id,
+  title: u.name.replace(/\.[^.]+$/, ""),
+  kind: "Docs",
+  spec: `${u.name.split(".").pop()?.toUpperCase() ?? "File"} · ${u.size < 1e6 ? `${Math.max(1, Math.round(u.size / 1e3))} KB` : `${(u.size / 1e6).toFixed(1)} MB`}`,
+  linkable: true,
+  approval: "New · goes to MLR",
+  upload: u,
+  asset: {
+    id: u.id, title: u.name, kind: "infographic", scenarioId: "", brand: "", audience: "", spec: "", status: "Draft", stage: "draft", updated: "", ownerId: "", views: 0, comments: 0,
+    gradient: "linear-gradient(150deg,#475569,#94a3b8)",
+  },
+});
+
+/** Salesforce sends documents as attachments. Videos and ads are too large, so they go as links everywhere. */
+export const sentAsAttachment = (piece: EmailPiece) => piece.kind === "Docs";
 
 const NOT_YET: Partial<Record<LibraryAsset["status"], string>> = {
   Draft: "Still a draft. It can be linked once approved.",
@@ -569,8 +627,9 @@ export function libraryPieces(brandName: string, audience: EmailAudience = "HCP"
   /* A new account has no approved pieces in its library yet, so there is nothing to link or pre-attach. */
   if (!isSeededWorkspace(useSettingsStore.getState().workspaceId)) return [];
   const forPatients = audience === "Patient";
+  /* Not other emails: an email can't be linked from or attached to an email. */
   let matches = LIBRARY_ASSETS.filter(
-    (a) => a.brand.toLowerCase() === (brandName || "").toLowerCase() && a.stage !== "archived" && /patient/i.test(a.audience) === forPatients && !/field/i.test(a.audience)
+    (a) => a.kind !== "email" && a.brand.toLowerCase() === (brandName || "").toLowerCase() && a.stage !== "archived" && /patient/i.test(a.audience) === forPatients && !/field/i.test(a.audience)
   );
 
   // If brand has no direct matching assets in mock library, provide brand-adapted approved assets
@@ -714,13 +773,14 @@ export interface EmailTemplate {
 }
 
 /** SwishX's layouts, each built in the brand kit, then the brand's approved email shells. */
-export function emailTemplates(brandName: string, audience: EmailAudience, condition: string): EmailTemplate[] {
+export function emailTemplates(brandName: string, audience: EmailAudience, condition: string, unbranded = false): EmailTemplate[] {
   const swishx: EmailTemplate[] = [
     { id: "sx-highlight", title: "Data highlight", detail: "A colour header, then the lead number large", header: "plain", holds: 4, from: "swishx", approval: "Brand kit" },
     { id: "sx-letter", title: "Simple letter", detail: "Reads like a personal email, with a signature", header: "letter", holds: 3, from: "swishx", approval: "Brand kit" },
     { id: "sx-news", title: "Newsletter", detail: "A banner, then several short sections", header: "banner", holds: 6, from: "swishx", approval: "Brand kit" },
   ];
-  if (audience === "Consumer")
+  /* A brand's own shells carry its name, so an unbranded email can't use them. */
+  if (audience === "Consumer" || unbranded)
     return [...swishx, { id: "aware-news", title: `Understanding ${condition} newsletter`, detail: "Banner header and a sign-up footer", header: "banner", holds: 4, from: "brand", approval: "Approved Jul 2026" }];
   if (audience === "Patient")
     return [...swishx, { id: "patient-update", title: `${brandName} patient update`, detail: "Banner header, plain-language safety at the foot", header: "banner", holds: 4, from: "brand", approval: "Approved Aug 2026" }];
@@ -780,10 +840,10 @@ export interface EmailMedia {
   /** Where it came from, in a few words. */
   src: string;
   gradient: string;
-  /** The picture itself, for an image from the drug's or workspace library. */
-  visual?: ReactNode;
   /** What a still shows when drawn here: its lead number or a word. */
   label?: string;
+  /** The picture's file, when there is one. */
+  fileUrl?: string;
   /** An uploaded image, shown as uploaded. */
   previewUrl?: string;
   url?: string;
@@ -934,7 +994,9 @@ export function emailLinks(
     if (m.kind === "doc") list.push({ label: `Document: ${m.title}`, dest: m.code !== "New" ? (professional ? `{{$VaultDocID}} · ${m.code}` : `Hosted PDF · ${m.code}`) : "New document, hosted once approved", status: m.code !== "New" ? "approved" : "review", tag: linkTag(m.title) });
     if (m.kind === "link") list.push({ label: `Link: ${m.title}`, dest: m.url ?? "", status: m.approved ? "approved" : "review", tag: linkTag(m.title) });
   }
-  for (const piece of pieces) list.push({ label: `Document: ${piece.title}`, dest: professional ? `{{PieceLink}} · ${piece.approval}` : `Hosted ${piece.kind === "Video" ? "video" : "PDF"} · ${piece.approval}`, status: "approved", tag: linkTag(piece.title) });
+  for (const piece of pieces)
+    if (piece.upload) list.push({ label: `Document: ${piece.title}`, dest: "New document, hosted once approved", status: "review", tag: linkTag(piece.title) });
+    else list.push({ label: `Document: ${piece.title}`, dest: professional ? `{{PieceLink}} · ${piece.approval}` : `Hosted ${piece.kind === "Video" ? "video" : "PDF"} · ${piece.approval}`, status: "approved", tag: linkTag(piece.title) });
   if (!unbranded)
     list.push(
       professional

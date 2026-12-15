@@ -10,7 +10,7 @@ import { useCharactersStore } from "@/features/content-library/characters-store"
 import { useVoicesStore } from "@/features/content-library/voices-store";
 import {
   ROLE_PERMISSIONS, DEFAULT_ROLES, INDIVIDUAL_DEFAULT_ROLES, TEAM_ONLY_AREAS, isGuestAccess, emailDomain, rolePermissions, setLevel, fromSpec, type RoleDef, type AreaId, type LevelId,
-  type ApprovalChain, type BrandKit, type IntegrationLog, type IntegrationStatus,
+  type ApprovalChain, type BrandKit, type EmailPlatform, type IntegrationLog, type IntegrationStatus,
   type Invoice, type JoinRequest, type Language, type Member, type NotificationPref,
   type PendingInvite, type PermissionId, type Pronunciation, type Role, type Seniority,
   type ColorRole, type TeamsChannel, type ThemeChoice, type TopUpEntry, type Typeface, type UsageEntry, type TopUpRequest,
@@ -244,7 +244,7 @@ const EU_WORKSPACE: WorkspaceSlice = {
    it pays, and what it has connected. */
 const ORG_KEYS = [
   "paymentMethod", "taxId", "billingAddress", "promoDismissed",
-  "integrationStatus", "veevaLogs", "teamsLogs", "veevaDirection", "teamsAgentEmail", "teamsChannels", "teamsAllowDm", "imessageNumber",
+  "emailPlatforms", "integrationStatus", "veevaLogs", "teamsLogs", "veevaDirection", "teamsAgentEmail", "teamsChannels", "teamsAllowDm", "imessageNumber",
 ] as const;
 
 /** What the seeded demo accounts share: paying by card, Veeva and Teams connected. */
@@ -253,6 +253,7 @@ const SEED_ORG: Pick<SettingsState, (typeof ORG_KEYS)[number]> = {
   taxId: "US-EIN 84-3921047",
   billingAddress: "500 Harrison St, San Francisco, CA 94105",
   promoDismissed: false,
+  emailPlatforms: ["veeva"],
   integrationStatus: { veeva: "connected", teams: "connected", imessage: "not-connected" },
   veevaLogs: VEEVA_LOGS,
   teamsLogs: TEAMS_LOGS,
@@ -505,6 +506,9 @@ interface SettingsState {
   setExpiry: (days: number, autoArchive: boolean) => void;
 
   // 6 — integrations
+  /** Where approved emails are sent from: one or several, never none. Every email's Share window offers a download for each. */
+  emailPlatforms: EmailPlatform[];
+  toggleEmailPlatform: (id: EmailPlatform) => void;
   integrationStatus: Record<string, IntegrationStatus>;
   veevaLogs: IntegrationLog[];
   teamsLogs: IntegrationLog[];
@@ -624,6 +628,8 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       plan: undefined, conversion: undefined, planName: "Free", renewsOn: "", creditBalance: 0,
       usage: [], topUps: [], invoices: [], topUpRequests: [],
       paymentMethod: null, taxId: "", billingAddress: "", promoDismissed: false,
+      /* Not chosen yet: the first email asks, rather than guessing one. */
+      emailPlatforms: [],
       integrationStatus: { veeva: "not-connected", teams: "not-connected", imessage: "not-connected" },
       veevaLogs: [], teamsLogs: [], veevaDirection: "both", teamsAgentEmail: "", teamsChannels: [], teamsAllowDm: true, imessageNumber: "",
       onboarding: "welcome",
@@ -998,6 +1004,9 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   setExpiry: (expiryWarnDays, autoArchive) => set({ expiryWarnDays, autoArchive }),
 
   ...SEED_ORG,
+  toggleEmailPlatform: (id) => set((s) => ({
+    emailPlatforms: s.emailPlatforms.includes(id) ? s.emailPlatforms.filter((p) => p !== id) : [...s.emailPlatforms, id],
+  })),
   setIntegrationStatus: (id, st) => set((s) => ({ integrationStatus: { ...s.integrationStatus, [id]: st } })),
   setVeevaDirection: (veevaDirection) => set({ veevaDirection }),
   setTeamsAgentEmail: (teamsAgentEmail) => set({ teamsAgentEmail }),
@@ -1200,6 +1209,19 @@ export function isTeamPlan(s: Pick<SettingsState, "plan" | "workspaceId" | "useC
 
 export function useIsTeamPlan(): boolean {
   return useSettingsStore(isTeamPlan);
+}
+
+/** Veeva comes with Team and Enterprise. */
+const ALL_EMAIL_PLATFORMS: EmailPlatform[] = ["veeva", "sfdc", "html"];
+export function useAvailableEmailPlatforms(): EmailPlatform[] {
+  const teamPlan = useIsTeamPlan();
+  return teamPlan ? ALL_EMAIL_PLATFORMS : ALL_EMAIL_PLATFORMS.filter((p) => p !== "veeva");
+}
+
+/** Where this account's emails are sent from, of what its plan includes. Empty until someone chooses, and the email asks. */
+export function useEmailPlatforms(): EmailPlatform[] {
+  const chosen = useSettingsStore((s) => s.emailPlatforms);
+  return useAvailableEmailPlatforms().filter((p) => chosen.includes(p));
 }
 
 /** Access areas to leave out of role summaries: MLR Review and Approval Chains on individual plans. */

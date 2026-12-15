@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Check, Eye, LayoutTemplate, Link2, ListChecks, Lock, MousePointerClick, PenLine, Plus, ShieldCheck, Sparkles, Type, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Check, Eye, LayoutTemplate, Link2, ListChecks, Loader2, Lock, MousePointerClick, PenLine, Plus, ShieldCheck, Sparkles, Type, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
@@ -12,14 +12,17 @@ import { useEmailStore } from "@/features/workspace/email-store";
 import { EmailCanvas, HEADER_ART } from "@/features/workspace/email-canvas";
 import { Tag, TickRow } from "@/features/workspace/email-plan-parts";
 import {
-  getBlockRule,
+  approvalEnded,
+  approvalEndsSoon,
   SENDER_PLURAL,
   type EmailBacklinkItem,
   type EmailBlock,
   type EmailBlockRule,
   type EmailCtaItem,
   type EmailTemplate,
+  type PlatformRules,
 } from "@/features/workspace/email-options";
+import { EmailPlatformNotice } from "@/features/workspace/email-platform-notice";
 import type { EmailProject } from "@/features/workspace/email-project";
 import { Chip } from "@/components/ui/chip";
 
@@ -42,6 +45,31 @@ function TemplateSketch({ template }: { template: EmailTemplate }) {
         <span className="mt-0.5 h-2.5 w-14 rounded-full bg-accent-violet/70" />
       </span>
     </span>
+  );
+}
+
+/** The short wait while the layouts are fitted to what was just chosen. */
+function TemplatesLoading({ blocks, documents }: { blocks: number; documents: number }) {
+  return (
+    <div role="status" className="space-y-3">
+      <div className="flex items-center gap-2.5">
+        <Loader2 className="size-4 animate-spin text-brand" />
+        <span className="text-body font-bold text-ink">
+          {`Preparing templates for your ${blocks} ${blocks === 1 ? "block" : "blocks"}${documents ? ` and ${documents} ${documents === 1 ? "document" : "documents"}` : ""}…`}
+        </span>
+      </div>
+      <div aria-hidden className="grid animate-pulse gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="overflow-hidden rounded-card border border-hair-2 bg-card">
+            <div className="h-40 border-b border-hair bg-subtle" />
+            <div className="grid gap-2 p-3">
+              <div className="h-3 w-1/2 rounded-chip bg-hair" />
+              <div className="h-2.5 w-4/5 rounded-chip bg-subtle" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -300,16 +328,27 @@ function BlockRulesModal({
   onClose,
   block,
   currentRule,
+  who,
+  platforms,
   onSave,
 }: {
   open: boolean;
   onClose: () => void;
   block: EmailBlock;
   currentRule: EmailBlockRule;
+  /** "reps", "MSLs": whoever sends it. */
+  who: string;
+  platforms: PlatformRules;
   onSave: (rule: EmailBlockRule) => void;
 }) {
   const [mandatory, setMandatory] = useState(currentRule.mandatory);
   const [editable, setEditable] = useState(currentRule.editable);
+  const Who = who[0].toUpperCase() + who.slice(1);
+  /* Veeva has no rep notes inside optional blocks, so making a block Optional takes its note away. */
+  const makeOptional = () => {
+    setMandatory(false);
+    setEditable(false);
+  };
 
   const handleSave = () => {
     onSave({ mandatory, editable });
@@ -322,21 +361,21 @@ function BlockRulesModal({
       onClose={onClose}
       size="md"
       title={`Rules and Permissions: ${block.title}`}
-      description="Configure sales rep permissions and MLR compliance locking for this fragment in Veeva CRM Approved Email."
+      description={`What ${who} can do with this block when they send the email.`}
       footer={
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-1.5 text-label font-bold text-ink-3">
             {mandatory ? (
               <span className="inline-flex items-center gap-1 text-ink-2">
-                <Lock className="size-3 text-ink-3" /> Mandatory fragment
+                <Lock className="size-3 text-ink-3" /> Mandatory
               </span>
             ) : (
               <span className="inline-flex items-center gap-1 text-ok">
-                <Check className="size-3 text-ok" /> Optional fragment
+                <Check className="size-3 text-ok" /> Optional
               </span>
             )}
             <span>·</span>
-            <span>{editable ? "Rep editable note" : "Locked text"}</span>
+            <span>{editable ? "Note allowed" : "Locked text"}</span>
           </div>
           <div className="flex items-center gap-2">
             <Button variant="ghost" onClick={onClose}>
@@ -353,8 +392,8 @@ function BlockRulesModal({
         {/* Rule 1: Rep Inclusivity Requirement */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <span className="text-body font-bold text-ink">Field Rep Inclusivity</span>
-            <span className="text-caption font-semibold text-ink-3">In Veeva: {mandatory ? "part of the Email Template" : "an Email Fragment, via {{insertEmailFragments}}"}</span>
+            <span className="text-body font-bold text-ink">Can It Be Left Out?</span>
+            {platforms.veeva && <span className="text-caption font-semibold text-ink-3">In Veeva: {mandatory ? "part of the Email Template" : "an Email Fragment"}</span>}
           </div>
 
           <div className="grid gap-2.5 sm:grid-cols-2">
@@ -375,21 +414,17 @@ function BlockRulesModal({
                     <Lock className="size-3.5 text-ink-3" />
                     <span>Mandatory</span>
                   </div>
-                  <Tag tone="brand">Default</Tag>
                 </div>
                 <p className="mt-1.5 text-caption leading-relaxed text-ink-3">
-                  Locked in the template. Sales reps <strong>cannot deselect or remove</strong> this fragment when sending.
+                  Always sent. {Who} <strong>can&apos;t leave it out</strong>.
                 </p>
               </div>
-              <span className="mt-3 block text-micro font-extrabold uppercase tracking-wide text-ink-4">
-                Required by MLR
-              </span>
             </button>
 
             {/* Optional Option */}
             <button
               type="button"
-              onClick={() => setMandatory(false)}
+              onClick={makeOptional}
               className={cn(
                 "flex flex-col justify-between rounded-control border p-3.5 text-left transition shadow-2xs cursor-pointer",
                 !mandatory
@@ -403,15 +438,11 @@ function BlockRulesModal({
                     <Check className="size-3.5 text-ok" />
                     <span>Optional</span>
                   </div>
-                  <Tag tone="ok">Field choice</Tag>
                 </div>
                 <p className="mt-1.5 text-caption leading-relaxed text-ink-3">
-                  Available in the rep&apos;s fragment library. Reps can pick whether to include or omit based on doctor questions.
+                  {`${Who} choose whether to include it, to suit the person they're writing to.`}
                 </p>
               </div>
-              <span className="mt-3 block text-micro font-extrabold uppercase tracking-wide text-ink-4">
-                Discretionary fragment
-              </span>
             </button>
           </div>
         </div>
@@ -419,8 +450,8 @@ function BlockRulesModal({
         {/* Rule 2: Editability */}
         <div className="space-y-2.5 border-t border-hair-2 pt-4">
           <div className="flex items-center justify-between">
-            <span className="text-body font-bold text-ink">Content and Claim Protection</span>
-            <span className="text-caption font-semibold text-ink-3">{editable ? "Customisable note" : "100% locked copy"}</span>
+            <span className="text-body font-bold text-ink">Can They Add a Note?</span>
+            <span className="text-caption font-semibold text-ink-3">{editable ? "Note allowed" : "Text locked"}</span>
           </div>
 
           <div className="grid gap-2.5 sm:grid-cols-2">
@@ -439,25 +470,23 @@ function BlockRulesModal({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-bold text-body text-ink">
                     <ShieldCheck className="size-3.5 text-accent-violet" />
-                    <span>Locked MLR Text</span>
+                    <span>Locked Text</span>
                   </div>
-                  <Tag tone="lock">Compliance</Tag>
                 </div>
                 <p className="mt-1.5 text-caption leading-relaxed text-ink-3">
-                  Exact approved clinical wording strictly preserved. Reps cannot modify claims or references.
+                  Sent in the exact approved wording, with nothing added.
                 </p>
               </div>
-              <span className="mt-3 block text-micro font-extrabold uppercase tracking-wide text-ink-4">
-                Zero audit deviation
-              </span>
             </button>
 
             {/* Editable note field */}
             <button
               type="button"
               onClick={() => setEditable(true)}
+              disabled={!mandatory}
               className={cn(
-                "flex flex-col justify-between rounded-control border p-3.5 text-left transition shadow-2xs cursor-pointer",
+                "flex flex-col justify-between rounded-control border p-3.5 text-left transition shadow-2xs",
+                mandatory ? "cursor-pointer" : "cursor-not-allowed opacity-60",
                 editable
                   ? "border-brand bg-tint/60 ring-2 ring-brand/15"
                   : "border-hair-2 bg-card hover:border-hair-3"
@@ -467,17 +496,15 @@ function BlockRulesModal({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 font-bold text-body text-ink">
                     <PenLine className="size-3.5 text-brand" />
-                    <span>Editable Rep Commentary</span>
+                    <span>Allow a Note</span>
                   </div>
-                  <Tag tone="warn">Unformatted</Tag>
                 </div>
                 <p className="mt-1.5 text-caption leading-relaxed text-ink-3">
-                  Permits the rep to add a short contextual comment (up to 255 characters) alongside the approved claim.
+                  {mandatory
+                    ? `${Who} can add a short note${platforms.noteLimit ? `, up to ${platforms.noteLimit} characters,` : ""} under the approved text, which stays locked.`
+                    : platforms.veeva ? "Only for Mandatory blocks. Veeva has no notes inside Optional blocks." : "Only for Mandatory blocks."}
                 </p>
               </div>
-              <span className="mt-3 block text-micro font-extrabold uppercase tracking-wide text-ink-4">
-                Plain text placeholder
-              </span>
             </button>
           </div>
         </div>
@@ -491,6 +518,7 @@ function BlockPlanTile({
   block: b,
   on,
   onToggle,
+  onFix,
   attachedCtas,
   attachedBacklinks,
   onOpenModal,
@@ -504,23 +532,29 @@ function BlockPlanTile({
   block: EmailBlock;
   on: boolean;
   onToggle: () => void;
+  /** Its approval has ended: sends it to chat to be renewed or replaced. */
+  onFix: () => void;
   attachedCtas: EmailCtaItem[];
   attachedBacklinks: EmailBacklinkItem[];
   onOpenModal: () => void;
   onDetachCta: (ctaId: string) => void;
   onDetachBacklink: (backlinkId: string) => void;
   rule: EmailBlockRule;
-  onOpenRulesModal: () => void;
+  /** Absent for head office: every block is sent as approved, so there are no rules to set. */
+  onOpenRulesModal?: () => void;
   onResetMandatory: () => void;
   onResetEditable: () => void;
 }) {
+  const ended = approvalEnded(b.expires);
   return (
     <div
       className={cn(
         "rounded-control border transition overflow-hidden",
         on
           ? "border-brand/40 bg-card shadow-2xs"
-          : "border-hair-2 bg-canvas/60 opacity-60 hover:opacity-100 hover:border-hair-3"
+          : ended
+            ? "border-danger-line bg-card"
+            : "border-hair-2 bg-canvas/60 opacity-60 hover:opacity-100 hover:border-hair-3"
       )}
     >
       {/* Clickable Header Row */}
@@ -529,11 +563,13 @@ function BlockPlanTile({
           type="button"
           aria-pressed={on}
           onClick={onToggle}
+          disabled={ended}
           className={cn(
-            "mt-0.5 grid size-5 shrink-0 place-items-center rounded-chip border cursor-pointer transition",
+            "mt-0.5 grid size-5 shrink-0 place-items-center rounded-chip border transition",
+            ended ? "cursor-not-allowed" : "cursor-pointer",
             on ? "border-brand bg-brand text-white shadow-2xs" : "border-hair-3 bg-card hover:border-brand/40"
           )}
-          title={on ? "Exclude from email" : "Include in email"}
+          title={ended ? "Its approval has ended" : on ? "Exclude from email" : "Include in email"}
         >
           {on && <Check className="size-3.5 stroke-[3]" />}
         </button>
@@ -544,7 +580,8 @@ function BlockPlanTile({
               <button
                 type="button"
                 onClick={onToggle}
-                className="cursor-pointer text-left text-body font-bold text-ink hover:text-brand transition"
+                disabled={ended}
+                className={cn("text-left text-body font-bold text-ink transition", ended ? "cursor-not-allowed" : "cursor-pointer hover:text-brand")}
               >
                 {b.title}
               </button>
@@ -552,7 +589,11 @@ function BlockPlanTile({
                 <Tag tone="brand">Drafted with SwishX</Tag>
               ) : b.newClaim ? (
                 <Tag tone="warn">New claim · goes to MLR</Tag>
-              ) : b.expires ? (
+              ) : ended ? (
+                <Tag tone="danger">Approval ended {b.expires}</Tag>
+              ) : b.renewedBy ? (
+                <Tag tone="ok">Approval renewed to {b.expires}</Tag>
+              ) : approvalEndsSoon(b.expires) ? (
                 <Tag tone="warn">Source approval ends {b.expires}</Tag>
               ) : null}
             </div>
@@ -595,6 +636,15 @@ function BlockPlanTile({
             {b.newClaim ? "" : `${b.claimId} · `}
             {b.source}
           </span>
+          {ended && (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-hair pt-2.5">
+              <span className="text-label text-ink-2">This claim&apos;s approval has ended, so it&apos;s left out of the email.</span>
+              <Button size="sm" variant="secondary" onClick={onFix} className="gap-1.5 font-bold text-brand hover:text-brand-deep">
+                <Sparkles className="size-3.5" />
+                Fix in Chat
+              </Button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -715,15 +765,17 @@ function BlockPlanTile({
 
           {/* Action triggers: Rules & Permissions and Attach CTA / Citation */}
           <div className="flex items-center gap-2 shrink-0">
-            <Button
-              size="sm"
-              variant="secondary"
-              onClick={onOpenRulesModal}
-              className="h-7 gap-1 px-2.5 text-micro font-bold cursor-pointer"
-            >
-              <ShieldCheck className="size-3.5 text-accent-violet" />
-              <span>Rules and Permissions</span>
-            </Button>
+            {onOpenRulesModal && (
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={onOpenRulesModal}
+                className="h-7 gap-1 px-2.5 text-micro font-bold cursor-pointer"
+              >
+                <ShieldCheck className="size-3.5 text-accent-violet" />
+                <span>Rules and Permissions</span>
+              </Button>
+            )}
             <Button
               size="sm"
               variant="secondary"
@@ -750,9 +802,11 @@ function BlockPlanTile({
 export function EmailPlanStep({
   project: p,
   onAskChatForBlock,
+  onFixBlock,
 }: {
   project: EmailProject;
   onAskChatForBlock?: (prefill?: string) => void;
+  onFixBlock: (block: EmailBlock) => void;
 }) {
   const setEmail = useEmailStore((s) => s.set);
   const [open, setOpen] = useState<SectionId | null>("subjects");
@@ -762,10 +816,20 @@ export function EmailPlanStep({
   const [rulesBlock, setRulesBlock] = useState<EmailBlock | null>(null);
   const { email } = p;
   const who = SENDER_PLURAL[email.sender];
-  const choice = email.subjectMode === "choice";
+  const choice = p.subjectChoice;
   const order: SectionId[] = ["subjects", "blocks", "template"];
   const toggle = (id: SectionId) => setOpen(open === id ? null : id);
   const next = (id: SectionId) => setOpen(order[order.indexOf(id) + 1] ?? null);
+
+  /* The layouts are fitted to the blocks and documents above, so they're prepared again when those change. */
+  const fitKey = [...p.included.map((b) => `${b.id}:${b.claimId}`), ...p.attachedPieces.map((pc) => pc.id)].join("|");
+  const [preparedFor, setPreparedFor] = useState<string | null>(null);
+  const preparing = open === "template" && preparedFor !== fitKey;
+  useEffect(() => {
+    if (!preparing) return;
+    const timer = setTimeout(() => setPreparedFor(fitKey), 1800);
+    return () => clearTimeout(timer);
+  }, [preparing, fitKey]);
 
   /* Blocks under the source each was drafted from. */
   const groups: Array<{ id: string; label: string; blocks: EmailBlock[] }> = [
@@ -884,7 +948,7 @@ export function EmailPlanStep({
         <PlanSectionShell
           icon={ListChecks}
           title="Content Blocks"
-          summary={`${p.included.length} of ${p.blocks.length} blocks${p.isHQ ? " in the email" : ` for ${who} to pick from`}`}
+          summary={`${p.included.length} of ${p.blocks.length} blocks${p.fixed ? " in the email" : `: ${p.included.length - p.optionalBlocks.length} always sent, ${p.optionalBlocks.length} ${who} can leave out`}`}
           state={planState(p.included.length === 0)}
           error={p.included.length === 0 ? { title: "No blocks in the email", detail: "Tick at least one block." } : null}
           source="from your sources"
@@ -892,17 +956,18 @@ export function EmailPlanStep({
           onToggle={() => toggle("blocks")}
         >
           <div className="space-y-3">
+            {p.platforms.unset && !p.isHQ && <EmailPlatformNotice why={`It decides which blocks ${who} can leave out. Until then, every ticked block is sent.`} />}
             <p className="text-label text-ink-3">
-              {p.isHQ ? "Every ticked block is sent." : `${who[0].toUpperCase() + who.slice(1)} pick which of the ticked blocks to send.`} Each comes from one approved claim and goes to MLR on its own.
+              {p.fixed ? "Every ticked block is sent." : `Mandatory blocks always go. ${who[0].toUpperCase() + who.slice(1)} can leave out the Optional ones.`} Each comes from one approved claim and goes to MLR on its own.
             </p>
             {groups.map((g) => (
               <div key={g.id} className="space-y-2">
                 <div className="text-label font-bold text-ink-3">{g.label}</div>
                 {g.blocks.map((b) => {
-                  const on = !email.offBlocks.includes(b.id);
+                  const on = p.included.includes(b);
                   const attachedCtas = (p.ctas || []).filter((c) => c.blockId === b.id);
                   const attachedBacklinks = (p.backlinks || []).filter((bl) => bl.blockId === b.id);
-                  const rule = getBlockRule(email.blockRules, b.id);
+                  const rule = p.ruleFor(b.id);
                   return (
                     <BlockPlanTile
                       key={b.id}
@@ -913,13 +978,14 @@ export function EmailPlanStep({
                           offBlocks: on ? [...email.offBlocks, b.id] : email.offBlocks.filter((x) => x !== b.id),
                         })
                       }
+                      onFix={() => onFixBlock(b)}
                       attachedCtas={attachedCtas}
                       attachedBacklinks={attachedBacklinks}
                       onOpenModal={() => setModalBlock(b)}
                       onDetachCta={handleDetachCta}
                       onDetachBacklink={handleDetachBacklink}
                       rule={rule}
-                      onOpenRulesModal={() => setRulesBlock(b)}
+                      onOpenRulesModal={p.fixed ? undefined : () => setRulesBlock(b)}
                       onResetMandatory={() =>
                         setEmail({
                           blockRules: {
@@ -981,13 +1047,17 @@ export function EmailPlanStep({
           open={open === "template"}
           onToggle={() => toggle("template")}
         >
+          {preparing ? (
+            <TemplatesLoading blocks={p.included.length} documents={p.attachedPieces.length} />
+          ) : (
+          <>
           <div className="space-y-3">
             {(["swishx", "brand"] as const).map((from) => {
               const list = p.templates.filter((t) => t.from === from);
               if (list.length === 0) return null;
               return (
                 <div key={from} className="space-y-2">
-                  <div className="text-label font-bold text-ink-3">{from === "swishx" ? "SwishX layouts, in your brand kit" : `${p.brandName}'s email templates`}</div>
+                  <div className="text-label font-bold text-ink-3">{from === "swishx" ? "SwishX layouts, in your brand kit" : p.unbranded ? "Unbranded email templates" : `${p.brandName}'s email templates`}</div>
                   <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                     {list.map((t) => {
                       const on = p.template.id === t.id;
@@ -1029,6 +1099,8 @@ export function EmailPlanStep({
             })}
           </div>
           <PlanSectionContinue onClick={() => setOpen(null)} />
+          </>
+          )}
         </PlanSectionShell>
       </div>
 
@@ -1057,7 +1129,7 @@ export function EmailPlanStep({
           }
         >
           <div className="flex justify-center rounded-panel bg-canvas p-4">
-            <EmailCanvas project={p} view="inbox" template={preview} />
+            <EmailCanvas project={p} view="desktop" template={preview} />
           </div>
         </Modal>
       )}
@@ -1081,7 +1153,9 @@ export function EmailPlanStep({
           open={Boolean(rulesBlock)}
           onClose={() => setRulesBlock(null)}
           block={rulesBlock}
-          currentRule={getBlockRule(email.blockRules, rulesBlock.id)}
+          currentRule={p.ruleFor(rulesBlock.id)}
+          who={who}
+          platforms={p.platforms}
           onSave={(updatedRule) => {
             setEmail({
               blockRules: {

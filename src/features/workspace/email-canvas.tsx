@@ -1,6 +1,6 @@
 "use client";
 
-import { Link2, Play } from "lucide-react";
+import { FileText, Link2, Paperclip, Play } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { AssetPreview } from "@/features/content-library/asset-preview";
 import {
@@ -9,11 +9,14 @@ import {
   isBacklinkUnassigned,
   isCtaAttachedToBlock,
   isCtaUnassigned,
+  SENDER_PLURAL,
+  sentAsAttachment,
   type EmailBlock,
   type EmailMedia,
   type EmailTemplate,
   type EmailTypographyStyles,
 } from "@/features/workspace/email-options";
+import { SAFETY_LINK_LABEL, emailContent } from "@/features/workspace/email-content";
 import { ZONE_TYPE_LABEL, type EmailProject, type ZoneType } from "@/features/workspace/email-project";
 
 /** Who the sample email is to, by audience. */
@@ -32,7 +35,7 @@ export const recipientFor = (p: Pick<EmailProject, "audience" | "email">) =>
     : RECIPIENT[p.audience as keyof typeof RECIPIENT] ?? RECIPIENT.HCP;
 
 /** How the email is being looked at. */
-export type EmailView = "zones" | "inbox" | "phone" | "nopics" | "rep";
+export type EmailView = "zones" | "desktop" | "phone" | "rep";
 
 /* Illustration: the brand's own email header. */
 export const HEADER_ART = "linear-gradient(120deg, #3b2370, #5b3a9e 60%, #7d5cc4)";
@@ -54,7 +57,7 @@ const Token = ({ children, typed }: { children: React.ReactNode; typed?: boolean
  * A video never plays inside the email — Outlook strips it — so it is a
  * thumbnail with the play button drawn into it, opening the hosted video.
  */
-function MediaPart({ m, imagesOff }: { m: EmailMedia; imagesOff: boolean }) {
+function MediaPart({ m }: { m: EmailMedia }) {
   if (m.kind === "link")
     return (
       <p className="py-1.5">
@@ -71,19 +74,11 @@ function MediaPart({ m, imagesOff }: { m: EmailMedia; imagesOff: boolean }) {
         </span>
       </div>
     );
-  if (imagesOff)
-    return (
-      <div className="my-2 rounded-control border border-dashed border-hair-3 bg-subtle p-3.5 text-body text-ink-3">
-        {m.alt ? m.alt : <b className="text-danger">No alt text. The doctor sees an empty box.</b>}
-      </div>
-    );
   return (
     <figure className="my-2 overflow-hidden rounded-control border border-hair">
-      {m.previewUrl ? (
+      {m.previewUrl || (m.kind === "image" && m.fileUrl) ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={m.previewUrl} alt={m.alt} className="block h-auto w-full" />
-      ) : m.visual ? (
-        <div className="relative aspect-[16/9] overflow-hidden">{m.visual}</div>
+        <img src={m.previewUrl ?? m.fileUrl} alt={m.alt} className="block h-auto w-full" />
       ) : (
         <div className={cn("relative grid place-items-center p-3 text-center text-subhead font-extrabold text-white", m.kind === "video" ? "aspect-video" : "aspect-[16/7]")} style={{ background: m.gradient }}>
           {m.kind === "video" ? (
@@ -150,7 +145,6 @@ export function EmailCanvas({
   const activeStyles = styles ?? p.email.styles ?? DEFAULT_EMAIL_STYLES;
   const zones = view === "zones";
   const live = !zones;
-  const imagesOff = view === "nopics";
   const { email, purpose, sender, isHQ } = p;
   const zone = (id: string, children: React.ReactNode) => {
     const t = p.zoneType(id);
@@ -179,16 +173,24 @@ export function EmailCanvas({
   };
 
   const chooses = p.zoneType("blocks") === "choose";
-  const canReorder = Boolean(email.repEdit.reorder);
+  const senders = SENDER_PLURAL[email.sender][0].toUpperCase() + SENDER_PLURAL[email.sender].slice(1);
   const shownBlocks =
-    (chooses || canReorder) && picked
+    chooses && picked
       ? picked.map((id) => p.included.find((b) => b.id === id)).filter((b): b is EmailBlock => Boolean(b))
       : p.included;
-  const refs = shownBlocks.map((b) => b.source);
+  /* Mandatory blocks come first and are numbered. An Optional one carries its own reference, so the numbers hold whatever is left out. */
+  const numbered = (b: EmailBlock) => p.ruleFor(b.id).mandatory;
+  const refs = shownBlocks.filter(numbered).map((b) => b.source);
   /* Documents go as link cards at the end. When the rep chooses, the ones they ticked. */
   const pieces = live && p.zoneType("piece") === "choose" && pieceIds ? p.attachedPieces.filter((x) => pieceIds.includes(x.id)) : p.attachedPieces;
-  const look = template === undefined ? p.template : template;
-  const packshot = email.offImages.includes("packshot") ? undefined : email.packshots[0];
+  /* Salesforce attaches documents to the message. Veeva and an HTML file can only link to them. */
+  const { salesforce, veeva, html } = p.platforms;
+  const attachments = salesforce ? pieces.filter(sentAsAttachment) : [];
+  const alsoLinked = veeva || html;
+  const linkCards = salesforce && !alsoLinked ? pieces.filter((x) => !sentAsAttachment(x)) : pieces;
+  const { textOnly } = p;
+  const content = emailContent(p, template);
+  const { look, hero, heading, strapline, packshot, safety } = content;
   const recipient = recipientFor(p);
   const greeting = zones ? (
     p.professional ? <>Dear <Token>Title</Token> <Token>Last name</Token>,</> : <>Hi <Token>First name</Token>,</>
@@ -196,23 +198,10 @@ export function EmailCanvas({
     recipient.greeting
   );
   const noteText = zones ? (
-    <span className="italic text-brand-deep">The sender&apos;s own words, up to 255 characters.</span>
+    <span className="italic text-brand-deep">The sender&apos;s own words{p.platforms.noteLimit ? `, up to ${p.platforms.noteLimit} characters` : ""}.</span>
   ) : view === "rep" ? (note ?? "") : sender.sampleNote;
-  const heading = p.unbranded ? `Understanding ${p.condition}` : p.brandName;
-  const strapline = p.professional ? "For US healthcare professionals only" : p.unbranded ? "Information about the condition" : `For people prescribed ${p.brandName}`;
   const pad = view === "phone" ? "px-4" : "px-7";
   const subjectLine = subject ?? p.subject;
-  /* The image SwishX generates for the header, unless left out on the plan or the layout is a plain letter.
-     Stand-in photos in public/email are from Unsplash, under the Unsplash License. */
-  const hero = look?.header !== "letter" && !email.offImages.includes("header") ? (p.unbranded ? "/email/awareness-together.jpg" : p.professional ? "/email/hcp-clinic.jpg" : "/email/patient-support.jpg") : null;
-  const heroAlt = p.unbranded ? "Friends together outdoors at sunset." : p.professional ? "A specialist talking with a patient in clinic." : "A nurse talking with a patient.";
-  /* The chart drawn from the lead number: "52% … vs 18% with placebo" becomes two bars. */
-  const showChart = !email.offImages.includes("chart");
-  const bars = (text: string) => {
-    const nums = [...text.matchAll(/(\d+(?:\.\d+)?)%/g)].map((m) => Number(m[1]));
-    return nums.length >= 2 ? nums.slice(0, 2) : null;
-  };
-  const topLinks = p.unbranded ? [] : p.professional ? ["Prescribing Information", "Important Safety Information"] : ["Medication Guide", "Important Safety Information"];
   const personal = !isHQ;
 
   return (
@@ -224,15 +213,32 @@ export function EmailCanvas({
             {isHQ ? `${heading} <${sender.address}>` : `${sender.signoff[0]} <${sender.address}>`} · to {recipient.name}
           </span>
           {/* The preheader: what the inbox shows after the subject. */}
-          <span className="truncate text-ink-4">{purpose.opening(p.brandName, p.condition)}</span>
+          <span className="truncate text-ink-4">{content.opening}</span>
         </div>
       )}
 
-      {/* Above the header: who it is for, and the browser link every email carries. */}
-      <div className={cn("flex items-center justify-between gap-2 bg-canvas py-1.5 text-caption text-ink-4", pad)}>
-        <span>{strapline}</span>
-        <span className="underline">View in browser</span>
-      </div>
+      {/* Where a mail app lists attachments: under the sender, above the message. */}
+      {attachments.length > 0 && (
+        <div className="border-b border-hair bg-subtle px-4 py-2">
+          {zone(
+            "piece",
+            /* Room for the zone's label, which sits in the top right corner. */
+            <div className={cn("flex flex-wrap items-center gap-1.5 p-0.5", zones && "pr-30")}>
+              <Paperclip className="size-3.5 shrink-0 text-ink-3" />
+              {attachments.map((a) => (
+                <span key={a.id} className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-chip border border-hair-2 bg-card px-2 py-1 text-label font-semibold text-ink">
+                  <FileText className="size-3.5 shrink-0 text-accent-violet" />
+                  <span className="truncate">{a.upload?.name ?? `${a.title}.pdf`}</span>
+                </span>
+              ))}
+              {alsoLinked && <span className="text-caption font-semibold text-ink-3">Attached in Salesforce only</span>}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Above the header: who it is for. */}
+      <div className={cn("bg-canvas py-1.5 text-caption text-ink-4", pad)}>{strapline}</div>
 
       <div>
         {/* The logo bar: the mark, and the safety links pharma puts at the top. */}
@@ -240,20 +246,20 @@ export function EmailCanvas({
           {zone(
             "header:logo",
             <span className="inline-flex items-center gap-2 rounded-sm p-1 transition hover:bg-subtle/50">
-              {!p.unbranded && <span aria-hidden className="size-5 rounded-[5px]" style={{ background: HEADER_ART }} />}
+              {!p.unbranded && !textOnly && <span aria-hidden className="size-5 rounded-[5px]" style={{ background: HEADER_ART }} />}
               <span className={cn("font-black tracking-tight text-ink", p.unbranded ? "text-body-lg" : "text-title")}>
                 {heading}
                 {!p.unbranded && <sup className="text-caption font-bold">®</sup>}
               </span>
             </span>
           )}
-          {topLinks.length > 0 &&
+          {content.topLinks.length > 0 &&
             zone(
               "header:links",
               <span className="flex flex-wrap gap-x-3 rounded-sm p-1 text-caption font-bold text-accent-violet transition hover:bg-subtle/50">
-                {topLinks.map((l) => (
+                {content.topLinks.map((l) => (
                   <span key={l} className="underline hover:opacity-80">
-                    {l}
+                    {SAFETY_LINK_LABEL[l]}
                   </span>
                 ))}
               </span>
@@ -272,12 +278,8 @@ export function EmailCanvas({
         {hero &&
           zone(
             "header:image",
-            imagesOff ? (
-              <div className={cn("my-3 grid aspect-[2/1] place-items-center border border-dashed border-hair-3 bg-subtle p-4 text-center text-body text-ink-3", "mx-7")}>{heroAlt}</div>
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element -- a hosted email image
-              <img src={hero} alt={heroAlt} className="block aspect-[2/1] w-full object-cover" />
-            )
+            // eslint-disable-next-line @next/next/no-img-element -- a hosted email image
+            <img src={hero.src} alt={hero.alt} className="block aspect-[2/1] w-full object-cover" />
           )}
 
         {look?.header !== "banner" &&
@@ -300,12 +302,12 @@ export function EmailCanvas({
         {zone(
           "opening",
           <>
-            <p className="py-1.5 leading-relaxed">{purpose.opening(p.brandName, p.condition)}</p>
+            <p className="py-1.5 leading-relaxed">{content.opening}</p>
             {/* The indication, near the top, as US promotional email states it. */}
-            {p.professional && email.sender !== "msl" && p.wording && (
+            {content.topIndication && (
               <p className="my-2 border-l-[3px] border-accent-violet bg-subtle px-3 py-2 text-ink-2">
                 <b className="text-ink">INDICATION: </b>
-                {p.wording}
+                {content.topIndication}
               </p>
             )}
           </>
@@ -313,15 +315,18 @@ export function EmailCanvas({
         {zone(
           "blocks",
           <>
-            {zones && chooses && shownBlocks.length > 0 && <p className="pt-1.5 text-label font-bold text-accent-blue">The rep picks which of these {shownBlocks.length} to send:</p>}
+            {zones && chooses && shownBlocks.length > 0 && <p className="pt-1.5 text-label font-bold text-accent-blue">{senders} can leave out {p.optionalBlocks.length} of these {shownBlocks.length}, marked Optional:</p>}
             {zones && shownBlocks.length === 0 && <p className="py-1.5 italic text-ink-4">No blocks in the set. Add some in the plan.</p>}
             {shownBlocks.map((b, i) => {
-              const pair = i === 0 && showChart && b.stat ? bars(b.text) : null;
+              const pair = content.bars(b, i);
               const blockBacklinks = p.backlinks.filter((bl) => isBacklinkAttachedToBlock(bl, b.id));
               const blockCtas = p.ctas.filter((c) => isCtaAttachedToBlock(c, b.id));
               return (
                 <section key={b.id} className={cn("border-t border-hair py-4", expired.includes(b.id) && "opacity-45 line-through")}>
-                  <h2 className="text-micro font-extrabold uppercase tracking-wider text-accent-violet">{b.title}</h2>
+                  <h2 className="text-micro font-extrabold uppercase tracking-wider text-accent-violet">
+                    {b.title}
+                    {zones && chooses && !p.ruleFor(b.id).mandatory && <span className="ml-1.5 rounded-chip bg-ok-bg px-1.5 py-0.5 text-ok">Optional</span>}
+                  </h2>
                   <div className="mt-1.5 flex gap-4">
                     <div className="min-w-0 flex-1">
                       {b.stat ? (
@@ -329,13 +334,13 @@ export function EmailCanvas({
                           <b className="block text-display-lg font-black leading-none text-accent-violet">{b.stat}</b>
                           <p className="mt-1.5 leading-relaxed text-ink-2" style={{ fontSize: `${activeStyles.bodySize}px` }}>
                             {b.text}
-                            <sup className="font-extrabold text-accent-violet">{i + 1}</sup>
+                            {numbered(b) && <sup className="font-extrabold text-accent-violet">{i + 1}</sup>}
                           </p>
                         </>
                       ) : (
                         <p className="leading-relaxed text-ink-2" style={{ fontSize: `${activeStyles.bodySize}px` }}>
                           {b.text}
-                          <sup className="font-extrabold text-accent-violet">{i + 1}</sup>
+                          {numbered(b) && <sup className="font-extrabold text-accent-violet">{i + 1}</sup>}
                         </p>
                       )}
                       {/* The chart SwishX draws from the claim's own numbers. */}
@@ -356,6 +361,7 @@ export function EmailCanvas({
                         </div>
                       )}
                       {b.link && <span className="mt-1.5 inline-block text-body font-bold text-accent-violet underline">{b.link} ›</span>}
+                      {!numbered(b) && <p className="mt-1.5 text-caption text-ink-3">Reference: {b.source}.</p>}
                       {blockBacklinks.length > 0 && (
                         <div className="mt-2 space-y-1">
                           {blockBacklinks.map((bl) => (
@@ -386,32 +392,38 @@ export function EmailCanvas({
                         </div>
                       )}
                     </div>
-                    {/* The product shot, beside the lead claim. Images off: its alt text. */}
-                    {i === 0 &&
-                      packshot &&
-                      (imagesOff ? (
-                        <span className="grid w-24 shrink-0 place-items-center rounded-chip border border-dashed border-hair-3 p-1 text-center text-caption text-ink-4">{packshot.note || packshot.name}</span>
-                      ) : (
-                        // eslint-disable-next-line @next/next/no-img-element -- a hosted email image
-                        <img src={packshot.url} alt={packshot.note || `${p.brandName} pack`} className="h-28 w-28 shrink-0 rounded-chip object-cover" />
-                      ))}
+                    {/* The product shot, beside the lead claim. */}
+                    {i === 0 && packshot && (
+                      // eslint-disable-next-line @next/next/no-img-element -- a hosted email image
+                      <img src={packshot.url} alt={packshot.note || `${p.brandName} pack`} className="h-28 w-28 shrink-0 rounded-chip object-cover" />
+                    )}
                   </div>
                 </section>
               );
             })}
           </>
         )}
-        {email.media.map((m) => zone(`m:${m.uid}`, <MediaPart m={m} imagesOff={imagesOff} />))}
-        {pieces.length > 0 &&
+        {email.media.map((m) => zone(`m:${m.uid}`, <MediaPart m={textOnly ? { ...m, kind: "link" } : m} />))}
+        {linkCards.length > 0 &&
           zone(
             "piece",
             <div className="my-2 grid gap-1.5 border-t border-hair pt-4">
-              {zones && p.zoneType("piece") === "choose" && <p className="text-label font-bold text-accent-blue">The rep ticks which of these {pieces.length} go with the email:</p>}
-              {pieces.map((piece) => (
+              {zones && p.zoneType("piece") === "choose" && <p className="text-label font-bold text-accent-blue">{senders} can leave out {p.optionalPieces.length} of these {pieces.length}, marked Optional:</p>}
+              {attachments.length > 0 && alsoLinked && <p className="text-caption font-semibold text-ink-3">As links in {new Intl.ListFormat("en-GB").format([veeva && "Veeva", html && "the HTML Package"].filter((x): x is string => !!x))}</p>}
+              {linkCards.map((piece) => textOnly ? (
+                <p key={piece.id}>
+                  <span className="font-bold text-accent-violet underline">{piece.title}</span>
+                  <span className="text-label text-ink-3"> · {piece.kind === "Video" ? "video" : "PDF"}</span>
+                  {zones && !p.pieceMandatory(piece.id) && <span className="ml-1.5 rounded-chip bg-ok-bg px-1.5 py-0.5 text-micro font-extrabold uppercase text-ok">Optional</span>}
+                </p>
+              ) : (
                 <div key={piece.id} className="flex items-center gap-3 rounded-control border border-hair-2 bg-subtle p-2.5">
                   <AssetPreview asset={{ gradient: piece.asset.gradient }} className={cn("shrink-0 rounded-chip", piece.kind === "Video" ? "h-10 w-14" : "h-12 w-9")} />
                   <span className="min-w-0 flex-1">
-                    <b className="block text-body-lg text-ink">{piece.title}</b>
+                    <b className="block text-body-lg text-ink">
+                      {piece.title}
+                      {zones && !p.pieceMandatory(piece.id) && <span className="ml-1.5 rounded-chip bg-ok-bg px-1.5 py-0.5 text-micro font-extrabold uppercase text-ok">Optional</span>}
+                    </b>
                     <span className="text-label text-ink-3">
                       {piece.kind === "Video" ? "Watch the video" : "Download the PDF"} · {piece.spec}
                     </span>
@@ -475,7 +487,7 @@ export function EmailCanvas({
         {zone(
           "signoff",
           <div className="flex items-center gap-3 border-t border-hair py-4" style={{ fontSize: `${activeStyles.bodySize}px` }}>
-            {personal && live && !imagesOff && (
+            {content.photo && live && (
               // eslint-disable-next-line @next/next/no-img-element -- the sender's CRM photo
               <img src="/email/rep-portrait.jpg" alt="" className="size-12 shrink-0 rounded-full object-cover" />
             )}
@@ -501,46 +513,30 @@ export function EmailCanvas({
         )}
       </div>
 
-      {/* Unbranded: no product named, so no safety information. */}
-      {!p.unbranded &&
+      {safety &&
         zone(
           "isi",
           <div className={cn("grid gap-2 border-t-[3px] border-accent-violet bg-subtle py-5 text-label text-ink-2", pad)}>
-            {p.professional && p.wording && (
+            {content.safetyIndication && (
               <>
                 <h5 className="text-label font-extrabold uppercase tracking-wide text-ink">Indication</h5>
-                <p>{p.wording}</p>
+                <p>{content.safetyIndication}</p>
               </>
             )}
             <h5 className="text-label font-extrabold uppercase tracking-wide text-ink">Important Safety Information</h5>
-            {p.professional ? (
-              <>
-                {p.boxedWarning && (
-                  <div className="border-[1.5px] border-ink px-3 py-2 text-caption">
-                    <b className="block font-extrabold text-ink">WARNING: SERIOUS INFECTIONS, MORTALITY, MALIGNANCY, MAJOR ADVERSE CARDIOVASCULAR EVENTS AND THROMBOSIS</b>
-                    Serious infections leading to hospitalisation or death have occurred. Evaluate and test for latent infection before treatment.
-                  </div>
-                )}
-                <p>
-                  <b className="text-ink">Infections:</b> Serious infections that may lead to hospitalisation or death have been reported. Monitor patients closely during and after treatment.
-                </p>
-                <p>
-                  <b className="text-ink">Laboratory monitoring:</b> Check blood counts before starting and during treatment.
-                </p>
-                <p>
-                  Please see <span className="font-bold text-accent-violet underline">full Prescribing Information</span>
-                  {p.boxedWarning ? ", including Boxed Warning" : ""}, and <span className="font-bold text-accent-violet underline">Medication Guide</span>.
-                </p>
-              </>
-            ) : (
-              <>
-                {p.boxedWarning && <p className="font-bold text-ink">{p.brandName} can cause serious side effects, including serious infections that can lead to death.</p>}
-                <p>Tell your doctor right away if you have a fever, cough, chills or feel unwell. Your doctor will check your blood counts during treatment.</p>
-                <p>
-                  Please read the <span className="font-bold text-accent-violet underline">Medication Guide</span> and talk to your doctor about your treatment. You are encouraged to report side effects to the FDA at 1-800-FDA-1088.
-                </p>
-              </>
+            {safety.warning && (
+              <div className="border-[1.5px] border-ink px-3 py-2 text-caption">
+                <b className="block font-extrabold text-ink">{safety.warning.title}</b>
+                {safety.warning.text}
+              </div>
             )}
+            {safety.lead && <p className="font-bold text-ink">{safety.lead}</p>}
+            {safety.paragraphs.map((para, i) => (
+              <p key={i}>
+                {para.label && <b className="text-ink">{para.label} </b>}
+                {para.runs.map((run, k) => (typeof run === "string" ? run : <span key={k} className="font-bold text-accent-violet underline">{run.text}</span>))}
+              </p>
+            ))}
           </div>
         )}
 
@@ -552,13 +548,13 @@ export function EmailCanvas({
               <b className="text-card/90">References:</b> {refs.map((r, i) => `${i + 1}. ${r}`).join(". ")}.
             </p>
           )}
-          {!p.professional && <p>You are receiving this email because you signed up for updates. We never sell your information.</p>}
-          {!p.unbranded && <p>{p.brandName} is a registered trademark of Corvane Pharma US.</p>}
-          <p>© 2026 Corvane Pharma US, 200 W Madison St, Chicago, IL 60606. All rights reserved.</p>
+          {content.footer.map((line) => (
+            <p key={line}>{line}</p>
+          ))}
           <p>
-            <span className="underline">Unsubscribe</span> · <span className="underline">Privacy Policy</span> · <span className="underline">Contact us</span>
+            <span className="underline">Unsubscribe</span> · <span className="underline">Privacy Policy</span>
           </p>
-          <p className="tabular-nums">US-{p.brandName.slice(0, 3).toUpperCase()}-2611-0042 · 11/26</p>
+          <p className="tabular-nums">{content.jobCode} · 11/26</p>
         </div>
       )}
     </div>

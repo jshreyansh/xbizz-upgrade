@@ -106,6 +106,7 @@ import { FormattedMessageText } from "@/features/workspace/chat-message";
 import { cn } from "@/lib/cn";
 import { CreditShortfall, LockedCostNote } from "@/features/billing/credit-gate";
 import type { AssetType, Audience, PresentationMode } from "@/types/content";
+import { BudgetCard } from "@/components/patterns/budget-card";
 import { ScreenHeader } from "@/components/patterns/screen-header";
 import { VersionChip, type AssetVersion } from "@/features/workspace/version-trail";
 import { LogoMark } from "@/components/ui/logo-mark";
@@ -2225,28 +2226,13 @@ export function DirectionsScreen({ embedded = false }: { embedded?: boolean }) {
                       </div>
 
                       {/* Live Real-Time Cost & Balance Breakdown Card */}
-                      <div className="rounded-panel bg-[#121614] border border-white/10 p-4 text-white shadow-md">
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-white/10">
-                          <div className="flex items-center gap-2">
-                            <div className="size-7 rounded-chip bg-brand/20 border border-brand/20 flex items-center justify-center">
-
-                            </div>
-                            <div>
-                              <div className="text-label font-extrabold uppercase tracking-wider text-white/60">Project Budget</div>
-                              <div className="text-subhead font-[850] text-white">{costPicked ? <>⚡ {estimatedCredits.toLocaleString()} Credits</> : "Pick a length and quality"}</div>
-                            </div>
-                          </div>
-                          <div className="text-right sm:text-right text-label text-white/70">
-                            <span>Team Balance: </span>
-                            <strong className={cn("font-bold", overBudget ? "text-warn-on-dark" : "text-ok-on-dark")}>{creditBalance.toLocaleString()} credits</strong>
-                          </div>
-                        </div>
-                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-label text-white/75">
+                      <BudgetCard credits={costPicked ? estimatedCredits : null} prompt="Pick a length and quality" balance={creditBalance}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <span>Format: <strong className="text-white font-semibold">{effectiveFormat}</strong>{lengthPicked ? ` (${duration})` : ""}</span>
                           <span>Quality: <strong className="text-white font-semibold">{qualityPicked ? (selectedQuality === "cinematic" ? "Cinematic 4K" : "HD Motion") : "Not chosen"}</strong></span>
                           {costPicked && <span>Estimated Render: <strong className="text-white font-semibold">~{estimatedRenderTime}</strong></span>}
                         </div>
-                      </div>
+                      </BudgetCard>
                     </div>
                     <PlanSectionContinue onClick={() => advanceFrom("delivery")} />
                   </PlanSection>

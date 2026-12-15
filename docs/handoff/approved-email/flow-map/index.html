@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Approved Email: current flow and fixes</title>
+<style>*{box-sizing:border-box}body{margin:0;padding:48px;background:#f4f4f1;color:#16181d;font:20px/1.45 -apple-system,Helvetica,Arial,sans-serif}h1{font-size:44px;margin:0 0 8px}h2{font-size:32px;margin:56px 0 20px;color:#c2410c}h3{font-size:24px;margin:0 0 12px}p{margin:8px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(620px,1fr));gap:32px}.c{background:#fff;border:1px solid #ddd;border-radius:16px;padding:22px}.c img{width:100%;display:block;border:1px solid #ddd;border-radius:8px;margin-bottom:14px}b.r,b.n{color:#fff;border-radius:99px;padding:2px 10px;margin-right:6px;background:#e00034}b.n{background:#1554e0}.ok{color:#17734a;font-weight:600}.wide{display:grid;grid-template-columns:3fr 2fr;gap:28px}.wide img{margin:0}a{display:block}</style>
+<h1>Approved Email: the flow before the 15 December fixes</h1><p><b>Part 1 is now fixed in the prototype, and the platform choice is in Settings. Part 2 is still open.</b></p><p><b class="r">#1</b>needs fixing &nbsp; <b class="n">NEW</b>your change. Click a screen to see it full size.</p>
+<h2>Part 1: the flow (fix first)</h2><div class="grid" id="g"></div>
+<h2>Part 2: the export (fix after)</h2><div class="c"><h3>9. Share: download the package</h3><div class="wide"><a href="10-share-and-download.png"><img src="10-share-and-download.png" alt="Share window with problems 1, 4 and 7 to 12 marked"></a><div>
+<p><b class="r">#12</b>Show one download for each platform chosen in Settings.<p><b class="r">#1</b>Build the file from the email on screen: layout, chart, images, links and buttons.<p><b class="r">#4</b>Let the rep leave out every Optional block.<p><b class="r">#7</b>Use the sending rep's own address.<p><b class="r">#8</b>Point the top image to where it really is in the ZIP.<p><b class="r">#9</b>Link the safety footer to the email.<p><b class="r">#10</b>Ask for the real Veeva document ID. Never make one up.<p><b class="r">#11</b>Add the reference list that matches the footnote numbers.</div></div></div>
+<script>
+const r=n=>`<b class="r">#${n}</b>`;[
+["01-start","1. Start: audience, subject, sender",`<p>${r(13)}Two of these purposes are about cost. Show them only for the P&amp;T Committee.`],
+["02-brief","2. Brief: say what you want",`<p class="ok">None of the 15 problems are here.`],
+["03-where-its-sent-from","3. Need Your Input: Where It's Sent From",`<p><b class="n">NEW</b>Remove this from each project. Choose one or several platforms once in Settings: Veeva, Salesforce Life Sciences Cloud, HTML Package.`],
+["04-buttons-and-links","4. Need Your Input: Buttons and Links",`<p>${r(3)}Start with one empty main button, with no other brand's links.`],
+["05-block-rules","5. Email Plan: rules for each block",`<p>${r(5)}Turn on rep choice only when at least one block is Optional.<p>${r(6)}Allow a rep's note only inside Mandatory blocks.`],
+["06-editor","6. Editor: change any part, four previews",`<p>${r(5)}Make this toolbar follow the block rules.`],
+["07-disease-email","6b. Same editor, for a disease email",`<p>${r(2)}Remove the ® mark, product results, and PI and safety links. Show disease facts only.`],
+["08-try-it-as-a-rep","7. Try It as a Rep: a practice send",`<p class="ok">None of the 15 problems start here. It follows the block rules once #5 and #6 are fixed.`],
+["09-preview-and-publish","8. Preview and Publish",`<p>${r(15)}Change the button to Publish. Review happens in PromoMats.<p>${r(14)}Stop the download until the expired block is removed or renewed.`]
+].forEach(([f,t,x])=>g.insertAdjacentHTML('beforeend',`<div class="c"><h3>${t}</h3><a href="${f}.png"><img src="${f}.png" alt="${t}"></a>${x}</div>`))
+</script></html>

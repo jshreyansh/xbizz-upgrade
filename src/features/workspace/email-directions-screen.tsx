@@ -1,8 +1,8 @@
 "use client";
 
-import { useMyName } from "@/features/settings/settings-store";
+import { useEmailPlatforms, useMyName } from "@/features/settings/settings-store";
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, Eye, FileText, Film, Image as ImageIcon, Library, Coins, Link2, Mail, Megaphone, MousePointerClick, Palette, Stamp, PanelRight, PenLine, Send, ShieldCheck, Users, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, Eye, FileText, Film, Image as ImageIcon, Library, Coins, Link2, Mail, Megaphone, MousePointerClick, Palette, Stamp, PanelRight, PenLine, ShieldCheck, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SwishXMark } from "@/components/ui/swishx-mark";
 import { PlanChatHeader } from "@/components/patterns/inspector-tabs";
@@ -13,7 +13,7 @@ import { SplitLayout } from "@/components/patterns/workbench-layout";
 import { SaveOrDiscardDialog } from "@/components/patterns/save-or-discard-dialog";
 import { Toast, useToast } from "@/components/patterns/toast";
 import { cn } from "@/lib/cn";
-import { CreditShortfall, LockedCostNote, useCreditBalance } from "@/features/billing/credit-gate";
+import { useCreditBalance } from "@/features/billing/credit-gate";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { useProjectExit } from "@/features/workspace/project-exit";
 import { ProjectMenu, ProjectTitle } from "@/features/workspace/project-title";
@@ -33,29 +33,22 @@ import { ChatAttachmentRow, useChatAttachments } from "@/features/workspace/chat
 import { FormattedMessageText } from "@/features/workspace/chat-message";
 import { labelVersion } from "@/features/workspace/ad-options";
 import { useEmailStore } from "@/features/workspace/email-store";
+import { EmailPlatformDialog } from "@/features/workspace/email-platform-notice";
 import { useEmailProject } from "@/features/workspace/email-project";
 import { ApprovedMaterialsModal } from "@/features/workspace/approved-materials-modal";
 import { ApprovedMaterialViewerModal } from "@/features/workspace/approved-material-viewer-modal";
 import { AssetPreview } from "@/features/content-library/asset-preview";
-import { TickRow } from "@/features/workspace/email-plan-parts";
+import { EmailSenderOptions, senderOptionsSummary } from "@/features/workspace/email-sender-options";
+import { EmailTypeCost, emailKindOf } from "@/features/workspace/email-type-cost";
+import { useBlockFix } from "@/features/workspace/email-block-fix";
+import { UploadDocumentButton } from "@/features/workspace/email-upload-document";
 import { EmailPlanStep } from "@/features/workspace/email-plan-step";
 import { FileNoteDialog } from "@/features/workspace/file-note-dialog";
 import { AssetStrip, MediaAssetTile, MediaAttachmentGrid, brandVariations, workspaceAssets } from "@/features/workspace/workspace-assets";
-import { AUDIENCE_LABEL, EMAIL_AUDIENCES, EMAIL_CHANNELS, EMAIL_PURPOSES, SENDER_PLURAL, audienceNoun, isUrl, purposesFor, senderInfo, sendersFor, type EmailAudience, type EmailBacklinkItem, type EmailBlock, type EmailCtaItem, type EmailPiece } from "@/features/workspace/email-options";
-import { ButtonsAndLinks, ChannelPicker } from "@/features/workspace/email-plan-inputs";
+import { AUDIENCE_LABEL, EMAIL_AUDIENCES, EMAIL_PURPOSES, SENDER_PLURAL, audienceNoun, isUrl, platformNames, purposesFor, senderInfo, sendersFor, type EmailAudience, type EmailBacklinkItem, type EmailBlock, type EmailCtaItem, type EmailPiece } from "@/features/workspace/email-options";
+import { ButtonsAndLinks } from "@/features/workspace/email-plan-inputs";
 
-type SectionId = "sources" | "materials" | "audience" | "channel" | "cost" | "visuals" | "references" | "logo" | "button" | "edit";
-
-/**
- * What one email costs, by what it carries (pricing sheet: 15 credits text
- * only; 60 with images, documents or video). It sets the cost, so it starts
- * unpicked. See credit-gate.tsx.
- */
-const EMAIL_KINDS = [
-  { id: "text", label: "Text Only", body: "Copy, claims, safety and links. Light, and fast to approve.", credits: 15 },
-  { id: "rich", label: "Rich Email", body: "Text with images, documents and video, laid out as blocks.", credits: 60 },
-] as const;
-type EmailKind = (typeof EMAIL_KINDS)[number]["id"];
+type SectionId = "sources" | "materials" | "audience" | "cost" | "visuals" | "references" | "logo" | "button" | "edit";
 
 const DRAFT_ONLY: AssetVersion[] = [{ label: "Draft v1", state: "current", at: "Saved just now" }];
 
@@ -78,12 +71,13 @@ export function EmailDirectionsScreen() {
   const p = useEmailProject();
   const brandMarkMissing = useBrandMarkMissing();
   const creditBalance = useCreditBalance();
-  const [emailKind, setEmailKind] = useState<EmailKind | null>(null);
-  const emailCost = EMAIL_KINDS.find((k) => k.id === emailKind)?.credits ?? 0;
-  const lockedKinds = EMAIL_KINDS.filter((k) => k.credits > creditBalance);
+  const platforms = useEmailPlatforms();
   const { email, brandName, brandId, purpose } = p;
+  const emailKind = email.kind;
+  const emailCost = emailKindOf(emailKind)?.credits ?? 0;
   const setEmail = useEmailStore((s) => s.set);
   const setAbout = useEmailStore((s) => s.setAbout);
+  const setAttached = useEmailStore((s) => s.setAttached);
   /* "reps", "MSLs", "support nurses": whoever personalises this email. */
   const who = SENDER_PLURAL[email.sender];
   const Who = who[0].toUpperCase() + who.slice(1);
@@ -108,22 +102,21 @@ export function EmailDirectionsScreen() {
   const [previewPiece, setPreviewPiece] = useState<EmailPiece | null>(null);
   const { message: toastMessage, open: toastOpen, tone: toastTone, showToast } = useToast();
 
-  const allCtasValid = p.ctas.every((c) => isUrl(c.url));
-  const allBacklinksValid = p.backlinks.every((b) => isUrl(b.url));
-  const missingCta = p.ctas.find((c) => !isUrl(c.url));
-  const missingBacklink = p.backlinks.find((b) => !isUrl(b.url));
+  /* The main button falls back to the purpose's own words; anything added needs its text as well as its page. */
+  const missingCta = p.ctas.find((c) => !isUrl(c.url) || (c.priority !== "primary" && !c.label.trim()));
+  const missingBacklink = p.backlinks.find((b) => !isUrl(b.url) || !b.title.trim());
 
   const needsYou: Record<SectionId, boolean> = {
     sources: !hasSources,
     materials: false,
     audience: false,
-    channel: false,
     cost: emailKind === null || emailCost > creditBalance,
     visuals: false,
     references: false,
     logo: !p.unbranded && brandMarkMissing,
-    button: !allCtasValid || !allBacklinksValid,
-    edit: false,
+    button: !!missingCta || !!missingBacklink,
+    /* Asked for, not blocking: the email can be written before anyone chooses where it's sent from. */
+    edit: !p.isHQ && p.platforms.unset,
   };
   /* What SwishX needs first; everything it could decide follows. */
   /* Sources first: the blocks, subject lines and look are drafted from them, on the email plan. */
@@ -131,9 +124,8 @@ export function EmailDirectionsScreen() {
     "sources",
     ...(!p.unbranded ? (["materials"] as const) : []),
     "audience",
-    "channel",
     "cost",
-    ...(p.unbranded ? [] : (["visuals"] as const)),
+    ...(p.unbranded || p.textOnly ? [] : (["visuals"] as const)),
     "references",
     ...(p.unbranded ? [] : (["logo"] as const)),
     "button",
@@ -141,6 +133,13 @@ export function EmailDirectionsScreen() {
   ];
   const [openSection, setOpenSection] = useState<SectionId | null>("sources");
   const toggleSection = (id: SectionId) => setOpenSection(openSection === id ? null : id);
+  /* From "What Reps Can Change" up to the one place materials are picked. */
+  const materialsRef = useRef<HTMLDivElement>(null);
+  const showMaterials = () => {
+    setOpenSection("materials");
+    /* After the section below has closed, or the page moves under the scroll. */
+    setTimeout(() => materialsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+  };
   const advanceFrom = (section: SectionId) => {
     const rest = order.slice(order.indexOf(section) + 1);
     setOpenSection(rest.find((id) => needsYou[id]) ?? rest[0] ?? null);
@@ -156,9 +155,11 @@ export function EmailDirectionsScreen() {
       ? {
           title: "Complete buttons and links",
           detail: missingCta
-            ? `Add the page "${missingCta.label || p.ctaText || "the main button"}" opens, in Buttons and Links.`
+            ? missingCta.priority === "primary"
+              ? `Add the page "${p.ctaText}" opens, in Buttons and Links.`
+              : "Give each extra button its text and the page it opens, in Buttons and Links."
             : missingBacklink
-            ? `Add the web address for "${missingBacklink.title || "a link"}", in Buttons and Links.`
+            ? "Give each link its text and its web address, in Buttons and Links."
             : "Every button and resource backlink must have a valid web address starting with https://",
         }
       : !p.unbranded && brandMarkMissing
@@ -170,7 +171,7 @@ export function EmailDirectionsScreen() {
     addChatMessage({
       role: "swishx",
       text: `I've drafted a **${purpose.label.toLowerCase()}** email for ${audienceNoun(p.audience)}, sent by the ${p.sender.long.toLowerCase()}, from the **${brandName}** dossier${p.startPiece ? `, led by the **${p.startPiece.title}** it follows up` : ""}. ${
-        p.isHQ ? `The ${p.sender.long.toLowerCase()} sends it as it is.` : `${Who} pick which of ${p.included.length} approved blocks to send${p.showNote ? " and can add a short note" : ""}.`
+        p.platforms.unset && !p.isHQ ? `Choose where your emails are sent from to set what ${who} can change.` : p.fixed ? `The ${p.sender.long.toLowerCase()} sends it as it is.` : `Of its ${p.included.length} approved blocks, ${who} can leave out ${p.optionalBlocks.length}${p.showNote ? " and can add a short note" : ""}.`
       }${p.cta.status === "missing" ? ` One thing I need from you: the page **${p.ctaText}** opens. Add its URL in **Buttons and Links**.` : ""}`,
     });
     setPlanPhase("plan");
@@ -178,6 +179,7 @@ export function EmailDirectionsScreen() {
 
   /* ── Chat ── */
   const chatFiles = useChatAttachments();
+  const blockFix = useBlockFix(p, () => setCopilotPanelOpen(true));
   const [chatInput, setChatInput] = useState("");
   const chatBottomRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -192,7 +194,10 @@ export function EmailDirectionsScreen() {
     setTimeout(() => {
       const lower = text.toLowerCase();
       let reply = `Understood. I've updated the plan, still grounded in the **${brandName}** dossier.`;
-      if (/block/i.test(lower)) {
+      const fixed = blockFix.reply(text, attached);
+      if (fixed) {
+        reply = fixed;
+      } else if (/block/i.test(lower)) {
         const rawTopic = text
           .replace(/^(please\s+)?(add|create|draft|include)\s+(a\s+)?(content\s+)?block(\s+about|\s+on|\s+for)?/i, "")
           .replace(/\[topic,?\s*e\.g\.\s*|\]/gi, "")
@@ -214,23 +219,23 @@ export function EmailDirectionsScreen() {
         const newCta: EmailCtaItem = {
           id: `cta-${Date.now()}`,
           label: label.slice(0, 32),
-          url: `https://www.${brandName.toLowerCase()}-hcp.com/resources`,
+          url: "",
           priority: "secondary",
           blockId: null,
         };
         setEmail({ ctas: [...p.ctas, newCta] });
-        reply = `Added a secondary CTA button: **${newCta.label}**. You can assign it to a specific block in the Email Plan.`;
+        reply = `Added a secondary CTA button: **${newCta.label}**. Add the page it opens in **Buttons and Links**; on the Email Plan you can put it under a block.`;
       } else if (/backlink|citation/i.test(lower) && /(add|attach|link)/i.test(lower)) {
         const title = text.replace(/.*?(backlink|citation)(\s+(for|to|called))?\s+/i, "").trim() || "Clinical Reference";
         const newBl: EmailBacklinkItem = {
           id: `bl-${Date.now()}`,
           title: title.slice(0, 40),
-          context: `Study citation for ${brandName}`,
-          url: "https://clinicaltrials.gov",
+          context: "",
+          url: "",
           blockId: null,
         };
         setEmail({ backlinks: [...p.backlinks, newBl] });
-        reply = `Added resource backlink: **${newBl.title}**. You can tag it to any clinical block in the Email Plan.`;
+        reply = `Added resource backlink: **${newBl.title}**. Add its web address in **Buttons and Links**; on the Email Plan you can put it under a block.`;
       } else if (/head office|from the brand/.test(lower)) {
         setAbout({ sender: "hq" });
         reply = "Switched to a **head-office** email: sent under the brand, nothing for reps to change.";
@@ -255,8 +260,8 @@ export function EmailDirectionsScreen() {
   const handleAddSecondaryCta = () => {
     const newCta: EmailCtaItem = {
       id: `cta-${Date.now()}`,
-      label: "Explore Clinical Study",
-      url: `https://www.${brandName.toLowerCase()}-hcp.com/study`,
+      label: "",
+      url: "",
       priority: "secondary",
       blockId: null,
     };
@@ -277,9 +282,9 @@ export function EmailDirectionsScreen() {
   const handleAddBacklink = () => {
     const newBl: EmailBacklinkItem = {
       id: `bl-${Date.now()}`,
-      title: "Clinical Study Registry",
-      context: "Phase III registration and study protocol on ClinicalTrials.gov",
-      url: "https://clinicaltrials.gov",
+      title: "",
+      context: "",
+      url: "",
       blockId: null,
     };
     setEmail({ backlinks: [...p.backlinks, newBl] });
@@ -300,27 +305,27 @@ export function EmailDirectionsScreen() {
     { label: `Read the ${p.unbranded ? "disease information" : `${brandName} dossier`}${email.files.length ? ` and ${email.files.length} of your files` : ""}`, seconds: 1.1 },
     ...(p.startPiece ? [{ label: `Took the lead claim from the ${p.startPiece.title}`, seconds: 0.8 }] : []),
     { label: `Drafted ${p.blocks.length} blocks, each from one approved claim`, seconds: 1.1 },
-    { label: email.subjectMode === "choice" ? `Wrote ${p.subjects.length} subject lines for ${who} to choose from` : "Wrote the subject line", seconds: 0.7 },
+    { label: p.subjectChoice ? `Wrote ${p.subjects.length} subject lines for ${who} to choose from` : "Wrote the subject line", seconds: 0.7 },
   ];
   const buildSteps = [
     { label: `Laid out the email in the ${p.template.title} template`, seconds: 1.0 },
-    ...(p.template.header !== "letter" ? [{ label: "Generated the header image the template calls for", seconds: 0.9 }] : []),
-    ...(email.packshots.length ? [{ label: "Placed the product shot beside the lead claim", seconds: 0.7 }] : []),
+    ...(!p.textOnly && p.template.header !== "letter" ? [{ label: "Generated the header image the template calls for", seconds: 0.9 }] : []),
+    ...(!p.textOnly && email.packshots.length ? [{ label: "Placed the product shot beside the lead claim", seconds: 0.7 }] : []),
     { label: p.unbranded ? "Added the unsubscribe link, privacy policy and job code" : "Added the safety information, unsubscribe link and job code", seconds: 1.0 },
-    { label: p.isHQ ? "Locked every part: nothing is personalised" : `Marked what ${who} can change`, seconds: 0.8 },
+    { label: p.fixed ? "Locked every part: nothing is personalised" : `Marked what ${who} can change`, seconds: 0.8 },
   ];
   const draftEmail = () => setStage("drafting");
   const openEmailPlan = () => {
     setStage("emailplan");
     addChatMessage({
       role: "swishx",
-      text: `Here's the email plan, drafted from your sources: ${p.included.length} blocks${p.startPiece ? `, led by the **${p.startPiece.title}**` : ""}, and ${email.subjectMode === "choice" ? `${p.subjects.length} subject lines` : "a subject line"}. Confirm each part and pick a template; the images are made with it when you build.`,
+      text: `Here's the email plan, drafted from your sources: ${p.included.length} blocks${p.startPiece ? `, led by the **${p.startPiece.title}**` : ""}, and ${p.subjectChoice ? `${p.subjects.length} subject lines` : "a subject line"}. Confirm each part and pick a template${p.textOnly ? "" : "; the images are made with it when you build"}.`,
     });
   };
   const openEditor = () => {
     addChatMessage({
       role: "swishx",
-      text: `The email is ready. Select any part to see what ${p.isHQ ? "is locked" : `${who} can do with it`}, insert an image, video or link from the toolbar${p.isHQ ? "" : ", or try it as the sender"} before you send it to MLR.`,
+      text: `The email is ready. Select any part to see what ${p.fixed ? "is locked" : `${who} can do with it`}, insert ${p.textOnly ? "a link" : "an image, video or link"} from the toolbar${p.fixed ? "" : ", or try it as the sender"} before you send it to MLR.`,
     });
     setView("studio");
   };
@@ -416,22 +421,23 @@ export function EmailDirectionsScreen() {
                     onToast={showToast}
                     dossierInUse={dossierInUse}
                     onDossierInUseChange={setDossierInUse}
-                    notice={`Safety information comes from ${brandName}'s ${labelVersion(brandId)}.${p.boxedWarning ? " It carries a boxed warning, so every email shows it in full." : ""}`}
+                    notice={p.unbranded ? "About the condition only. No product is named, so the email carries no safety information." : `Safety information comes from ${brandName}'s ${labelVersion(brandId)}.${p.boxedWarning ? " It carries a boxed warning, so every email shows it in full." : ""}`}
                   />
                 </PlanSectionShell>
 
                 {/* 2. Approved brand materials: Videos, Docs, and selective Ad cutdowns */}
                 {!p.unbranded && (
+                  <div ref={materialsRef} className="scroll-mt-4">
                   <PlanSectionShell
                     icon={Library}
                     title="Approved Brand Materials"
                     summary={
                       p.attachedPieces.length > 0
-                        ? `${p.attachedPieces.length} approved ${p.attachedPieces.length === 1 ? "material" : "materials"} attached`
+                        ? `${p.attachedPieces.length} ${p.attachedPieces.length === 1 ? "material" : "materials"} attached`
                         : "Attach approved videos, docs, or ad cutdowns for this drug"
                     }
                     state={planState(false, p.attachedPieces.length === 0)}
-                    source={p.attachedPieces.length > 0 ? `${p.attachedPieces.length} attached` : "optional"}
+                    source={p.attachedPieces.length > 0 ? undefined : "optional"}
                     open={openSection === "materials"}
                     onToggle={() => toggleSection("materials")}
                   >
@@ -463,8 +469,8 @@ export function EmailDirectionsScreen() {
                                     {pc.kind} · {pc.spec}
                                   </span>
 
-                                  {/* Overlay Full Preview Button */}
-                                  <button
+                                  {/* Overlay Full Preview Button. An uploaded file has no library preview. */}
+                                  {!pc.upload && <button
                                     type="button"
                                     onClick={() => setPreviewPiece(pc)}
                                     className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1 rounded-chip bg-black/75 px-2.5 py-1 text-micro font-bold text-white shadow-sm backdrop-blur-sm hover:bg-black transition cursor-pointer"
@@ -472,7 +478,7 @@ export function EmailDirectionsScreen() {
                                   >
                                     <Eye className="size-3.5" />
                                     <span>Full Preview</span>
-                                  </button>
+                                  </button>}
                                 </div>
 
                                 {/* Content and Meta */}
@@ -481,12 +487,12 @@ export function EmailDirectionsScreen() {
                                     <div className="min-w-0 flex-1">
                                       <h4 className="line-clamp-1 text-body font-extrabold text-ink">{pc.title}</h4>
                                       <p className="mt-0.5 line-clamp-1 text-caption text-ink-3">
-                                        {pc.spec} · {pc.approval}
+                                        {pc.upload ? pc.spec : `${pc.spec} · ${pc.approval}`}
                                       </p>
                                     </div>
                                     <button
                                       type="button"
-                                      onClick={() => setEmail({ attached: email.attached.filter((x) => x !== pc.id) })}
+                                      onClick={() => (pc.upload ? setEmail({ uploads: email.uploads.filter((u) => u.id !== pc.id) }) : setAttached(email.attached.filter((x) => x !== pc.id)))}
                                       className="grid size-7 cursor-pointer place-items-center rounded-full text-ink-4 hover:bg-black/5 hover:text-ink transition shrink-0"
                                       title="Remove material"
                                     >
@@ -495,15 +501,15 @@ export function EmailDirectionsScreen() {
                                   </div>
 
                                   <div className="mt-3 flex items-center justify-between border-t border-hair-2 pt-2 text-micro">
-                                    <span className="text-ink-4">Attached</span>
-                                    <button
+                                    <span className={pc.upload ? "font-bold text-warn" : "text-ink-4"}>{pc.upload ? "New · goes to MLR" : "Attached"}</span>
+                                    {!pc.upload && <button
                                       type="button"
                                       onClick={() => setPreviewPiece(pc)}
                                       className="inline-flex items-center gap-1 text-brand font-bold hover:underline cursor-pointer"
                                     >
                                       <Eye className="size-3" />
                                       <span>{isVideo ? "Play Video" : pc.kind === "Docs" ? "Read All Pages" : "Inspect Cutdown"}</span>
-                                    </button>
+                                    </button>}
                                   </div>
                                 </div>
                               </div>
@@ -525,10 +531,12 @@ export function EmailDirectionsScreen() {
                           <Library className="size-3.5" />
                           <span>{p.attachedPieces.length > 0 ? "Change or Add Materials" : "Browse Approved Materials"}</span>
                         </Button>
+                        <UploadDocumentButton />
                       </div>
                     </div>
                     <PlanSectionContinue onClick={() => advanceFrom("materials")} />
                   </PlanSectionShell>
+                  </div>
                 )}
 
                 {/* 2. Audience and sender, as set at the start: a tile like every other, changeable here. */}
@@ -570,9 +578,9 @@ export function EmailDirectionsScreen() {
                     <DecisionRow label="For" value={purpose.label} icon={<Link2 className="size-4" />} editing={editing === "purpose"} onEdit={() => setEditing(editing === "purpose" ? null : "purpose")}>
                       <ChipChoices
                         label="What is it for?"
-                        options={purposesFor(email.sender, p.audience).map((id) => EMAIL_PURPOSES[id].label)}
+                        options={purposesFor(email.sender, p.audience, !!email.therapy).map((id) => EMAIL_PURPOSES[id].label)}
                         values={[purpose.label]}
-                        onToggle={(label) => setAbout({ purpose: purposesFor(email.sender, p.audience).find((id) => EMAIL_PURPOSES[id].label === label)! })}
+                        onToggle={(label) => setAbout({ purpose: purposesFor(email.sender, p.audience, !!email.therapy).find((id) => EMAIL_PURPOSES[id].label === label)! })}
                         onDone={() => setEditing(null)}
                       />
                     </DecisionRow>
@@ -580,87 +588,21 @@ export function EmailDirectionsScreen() {
                   <PlanSectionContinue onClick={() => advanceFrom("audience")} />
                 </PlanSectionShell>
 
-                {/* Sending Channel & CRM Platform */}
-                <PlanSectionShell
-                  icon={Send}
-                  title="Where It's Sent From"
-                  summary={(() => {
-                    const activeIds = email.channels && email.channels.length > 0 ? email.channels : [email.channel || "veeva"];
-                    const activeChannels = activeIds.map((id) => EMAIL_CHANNELS.find((c) => c.id === id)!).filter(Boolean);
-                    return `Sent from ${activeChannels.map((c) => c.name).join(" and ")}`;
-                  })()}
-                  state={planState(false)}
-                  source="from your setup"
-                  open={openSection === "channel"}
-                  onToggle={() => toggleSection("channel")}
-                >
-                  <ChannelPicker
-                    active={email.channels && email.channels.length > 0 ? email.channels : [email.channel || "veeva"]}
-                    isRecommended={(id) => EMAIL_CHANNELS.find((c) => c.id === id)!.recommendedFor(p.audience, email.sender)}
-                    onChange={(next) => setEmail({ channels: next, channel: next[0] })}
-                  />
-                  <PlanSectionContinue onClick={() => advanceFrom("channel")} />
-                </PlanSectionShell>
-
                 {/* What the email carries, and so what it costs. Starts unpicked; options past the balance are locked. */}
                 <PlanSectionShell
                   icon={Coins}
                   title="Email Type and Cost"
-                  summary={emailKind ? `${EMAIL_KINDS.find((k) => k.id === emailKind)!.label} · ${emailCost.toLocaleString()} credits` : "Pick text only or rich"}
+                  summary={emailKind ? `${emailKindOf(emailKind)!.label} · ${emailCost.toLocaleString()} credits` : "Pick text only or rich"}
                   state={planState(needsYou.cost)}
                   open={openSection === "cost"}
                   onToggle={() => toggleSection("cost")}
                 >
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    {EMAIL_KINDS.map((k) => {
-                      const locked = k.credits > creditBalance;
-                      const selected = emailKind === k.id;
-                      return (
-                        <button
-                          key={k.id}
-                          type="button"
-                          disabled={locked}
-                          onClick={() => setEmailKind(k.id)}
-                          className={cn(
-                            "flex flex-col justify-between rounded-control border p-3 text-left transition-all duration-200",
-                            locked
-                              ? "cursor-not-allowed border-hair-2 bg-canvas opacity-70"
-                              : selected
-                              ? "cursor-pointer border-brand bg-tint ring-2 ring-brand/15"
-                              : "cursor-pointer border-hair-2 bg-card hover:border-hair-3 hover:bg-canvas"
-                          )}
-                        >
-                          <div>
-                            <div className="mb-1 flex items-center justify-between gap-2">
-                              <span className="text-body-lg font-extrabold text-ink">{k.label}</span>
-                              <span className="rounded-chip border border-warn-line/80 bg-warn-bg px-2 py-0.5 text-caption font-extrabold text-warn">⚡ {k.credits} credits</span>
-                            </div>
-                            <p className="text-label leading-snug text-ink-3">{k.body}</p>
-                          </div>
-                          <div className="mt-2 flex items-center justify-between gap-2 border-t border-hair pt-1.5 text-caption text-ink-3">
-                            <span>Balance {creditBalance.toLocaleString()} credits</span>
-                            {locked ? (
-                              <LockedCostNote cost={k.credits} balance={creditBalance} />
-                            ) : selected ? (
-                              <span className="flex items-center gap-1 font-bold text-brand"><Check className="size-3.5" strokeWidth={3} /> Selected</span>
-                            ) : null}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {lockedKinds.length > 0 && (
-                    <CreditShortfall
-                      className="mt-2.5"
-                      cost={Math.min(...lockedKinds.map((k) => k.credits))}
-                      what={`a ${lockedKinds.map((k) => k.label.toLowerCase()).join(" or ")} email`}
-                    />
-                  )}
+                  <EmailTypeCost project={p} />
                   <PlanSectionContinue onClick={() => advanceFrom("cost")} />
                 </PlanSectionShell>
 
-                {/* 3. Product & device visuals, as in every module. Not for unbranded emails, which can't show the product. */}
-                {!p.unbranded && (
+                {/* 3. Product & device visuals, as in every module. Not for unbranded emails, which can't show the product, or text only, which shows no images. */}
+                {!p.unbranded && !p.textOnly && (
                   <PlanSectionShell
                     icon={ImageIcon}
                     title="Product and Device Visuals"
@@ -833,55 +775,13 @@ export function EmailDirectionsScreen() {
                   <PlanSectionShell
                     icon={PenLine}
                     title={p.email.sender === "rep" ? "What Sales Reps Can Change" : `What ${who[0].toUpperCase() + who.slice(1)} Can Change`}
-                    summary={
-                      [
-                        email.repEdit.note && "a note",
-                        email.subjectMode === "choice" && "the subject line",
-                        email.repEdit.blocks && "which blocks",
-                        email.repEdit.reorder && "reorder blocks",
-                        email.repEdit.piece && "which documents",
-                      ]
-                        .filter(Boolean)
-                        .join(", ") || "Nothing"
-                    }
-                    state={planState(false)}
-                    source={`for a ${p.sender.long.toLowerCase()}`}
+                    summary={senderOptionsSummary(p)}
+                    state={planState(needsYou.edit)}
+                    source={p.platforms.unset ? undefined : `for a ${p.sender.long.toLowerCase()}`}
                     open={openSection === "edit"}
                     onToggle={() => toggleSection("edit")}
                   >
-                    <div className="space-y-2">
-                      <TickRow
-                        on={email.repEdit.note}
-                        title="Add a Personal Note"
-                        detail="Up to 255 characters at the top, in their own words. Plain text, so no claims can be formatted into it."
-                        onToggle={() => setEmail({ repEdit: { ...email.repEdit, note: !email.repEdit.note } })}
-                      />
-                      <TickRow
-                        on={email.subjectMode === "choice"}
-                        title="Choose the Subject Line"
-                        detail="SwishX drafts several on the email plan; they pick one when sending."
-                        onToggle={() => setEmail(email.subjectMode === "choice" ? { subjectMode: "one", subjects: [email.subjects[0] ?? 0] } : { subjectMode: "choice", subjects: p.subjects.map((_, i) => i) })}
-                      />
-                      <TickRow
-                        on={email.repEdit.blocks}
-                        title="Choose Which Blocks"
-                        detail="From the blocks you confirm on the email plan, reps pick which to send (unless marked Mandatory)."
-                        onToggle={() => setEmail({ repEdit: { ...email.repEdit, blocks: !email.repEdit.blocks } })}
-                      />
-                      <TickRow
-                        on={!!email.repEdit.reorder}
-                        title="Reorder Content Blocks"
-                        detail="Allow sales reps in Veeva CRM Approved Email to rearrange the order of blocks to match conversation flow."
-                        onToggle={() => setEmail({ repEdit: { ...email.repEdit, reorder: !email.repEdit.reorder } })}
-                      />
-                      <TickRow
-                        on={email.repEdit.piece}
-                        title="Choose Which Documents to Include"
-                        detail="When the email has more than one document, they tick which go with it."
-                        onToggle={() => setEmail({ repEdit: { ...email.repEdit, piece: !email.repEdit.piece } })}
-                      />
-                      <p className="text-label text-ink-3">{Who} never upload files, add their own links or type their own subject line.</p>
-                    </div>
+                    <EmailSenderOptions project={p} onAddMaterials={p.unbranded ? undefined : showMaterials} />
                     <PlanSectionContinue onClick={() => advanceFrom("edit")} />
                   </PlanSectionShell>
                 )}
@@ -896,6 +796,7 @@ export function EmailDirectionsScreen() {
                         : ["Important Safety Information", `the current ${brandName} ISI${p.professional ? "" : " in plain language"}${p.boxedWarning ? ", with the boxed warning," : ""} at the foot of every email`],
                       ["Unsubscribe and Company Address", p.professional ? "required in every commercial email" : "required, with why they're receiving it and the privacy policy"],
                       ["MLR Job Code", `US-${brandName.slice(0, 3).toUpperCase()}-2611-0042, the number MLR approves this email under`],
+                      ...(platforms.length ? [["Sending Platforms", `${platformNames(platforms)}, chosen once in Settings → Integrations. Share has a download for each`]] : []),
                       ["Layout and Responsiveness", "single column, 600 px wide, responsive across mobile, desktop, and Outlook"],
                       ["Clinical References", "numbered automatically from each block's verified claim"],
                       ["Tracked Compliance Links", `${p.unbranded ? "" : p.professional ? "Prescribing Information, Important Safety Information, " : "Medication Guide, Important Safety Information, "}unsubscribe and privacy, each tracked for click reports`],
@@ -933,7 +834,7 @@ export function EmailDirectionsScreen() {
 
           {planPhase === "plan" && stage === "emailplan" && (
             <>
-              <EmailPlanStep project={p} onAskChatForBlock={handleAskChatForBlock} />
+              <EmailPlanStep project={p} onAskChatForBlock={handleAskChatForBlock} onFixBlock={blockFix.start} />
               <ActionBar
                 icon={p.included.length ? <CheckCircle2 className="size-4.5 shrink-0 text-ok-on-dark" /> : <AlertTriangle className="size-4.5 shrink-0 text-warn-on-dark" />}
                 title={p.included.length ? "Ready to build the email" : "No blocks in the email"}
@@ -971,7 +872,7 @@ export function EmailDirectionsScreen() {
                   </div>
                   {msg.role === "swishx" && idx === chatMessages.length - 1 && planPhase === "plan" && stage !== "building" && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
-                      {(stage === "emailplan" ? ["Make the header plainer", "Use the brand colour more", "Make it read like a letter"] : ["Send it from head office", "Make the button say Book a call", "No personal note"]).map((chip) => (
+                      {(blockFix.chips ?? (stage === "emailplan" ? ["Make the header plainer", "Use the brand colour more", "Make it read like a letter"] : ["Send it from head office", "Make the button say Book a call", ...(p.showNote ? ["No personal note"] : [])])).map((chip) => (
                         <button
                           key={chip}
                           type="button"
@@ -1027,6 +928,7 @@ export function EmailDirectionsScreen() {
       overlay={
         <>
           <Toast message={toastMessage} open={toastOpen} tone={toastTone} />
+          <EmailPlatformDialog />
           {pendingPackshot.length > 0 && (
             <FileNoteDialog
               files={pendingPackshot.map((m) => ({ id: m.id, name: m.name, kind: "media" as const, previewUrl: m.url, mediaKind: "image" as const }))}
@@ -1062,7 +964,7 @@ export function EmailDirectionsScreen() {
             audience={p.audience}
             allPieces={p.library}
             selectedIds={email.attached}
-            onConfirm={(ids) => setEmail({ attached: ids })}
+            onConfirm={setAttached}
           />
           {previewPiece && (
             <ApprovedMaterialViewerModal
@@ -1070,11 +972,7 @@ export function EmailDirectionsScreen() {
               onClose={() => setPreviewPiece(null)}
               isAttached={email.attached.includes(previewPiece.id)}
               onToggleAttach={(id) =>
-                setEmail({
-                  attached: email.attached.includes(id)
-                    ? email.attached.filter((x) => x !== id)
-                    : [...email.attached, id],
-                })
+                setAttached(email.attached.includes(id) ? email.attached.filter((x) => x !== id) : [...email.attached, id])
               }
             />
           )}

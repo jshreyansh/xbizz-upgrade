@@ -28,11 +28,12 @@ import { cn } from "@/lib/cn";
 import { useEmailStore } from "@/features/workspace/email-store";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { AUDIENCE_OPTIONS } from "@/features/workspace/brand-modal-data";
-import { AUDIENCE_LABEL, EMAIL_AUDIENCES, EMAIL_PURPOSES, isPersonalSender, purposesFor, senderInfo, sendersFor, type EmailPurpose, type EmailSender } from "@/features/workspace/email-options";
+import { AUDIENCE_LABEL, EMAIL_AUDIENCES, EMAIL_PURPOSES, isPersonalSender, purposeDef, purposesFor, senderInfo, sendersFor, type EmailPurpose, type EmailSender } from "@/features/workspace/email-options";
 
 const SENDER_ICON: Record<EmailSender, LucideIcon> = { rep: Briefcase, msl: Stethoscope, hq: Megaphone, support: HeartHandshake };
 
 const PURPOSE_ICON: Record<EmailPurpose, LucideIcon> = {
+  education: Lightbulb,
   followup: Reply,
   newdata: ChartLine,
   launch: Rocket,
@@ -75,7 +76,7 @@ const Dot = ({ on }: { on: boolean }) => <span className={cn("size-4 shrink-0 ro
  * again from the prompt screen's tile.
  */
 export function EmailAboutFields({ withAudience = false }: { withAudience?: boolean }) {
-  const { audience, sender, purpose, setAbout } = useEmailStore();
+  const { audience, sender, purpose, therapy, setAbout } = useEmailStore();
   const senders = sendersFor(audience);
 
   return (
@@ -145,10 +146,10 @@ export function EmailAboutFields({ withAudience = false }: { withAudience?: bool
       <div className="space-y-2">
         <span className="text-label font-bold text-ink-2">What is it for?</span>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {purposesFor(sender, audience).map((id) => {
+          {purposesFor(sender, audience, !!therapy).map((id) => {
             const on = purpose === id;
             return (
-              <button key={id} type="button" aria-pressed={on} title={EMAIL_PURPOSES[id].subtitle} onClick={() => setAbout({ purpose: id })} className={cn(ROW, rowState(on))}>
+              <button key={id} type="button" aria-pressed={on} title={purposeDef(id, !!therapy).subtitle} onClick={() => setAbout({ purpose: id })} className={cn(ROW, rowState(on))}>
                 <IconTile icon={PURPOSE_ICON[id]} on={on} />
                 <span className="min-w-0 flex-1 text-body font-bold leading-snug text-ink">{EMAIL_PURPOSES[id].label}</span>
                 <Dot on={on} />
@@ -156,7 +157,7 @@ export function EmailAboutFields({ withAudience = false }: { withAudience?: bool
             );
           })}
         </div>
-        {EMAIL_PURPOSES[purpose].unbranded && <p className="text-label text-ink-3">About the condition only: no product is named, so the email carries no safety information.</p>}
+        {purposeDef(purpose, !!therapy).unbranded && <p className="text-label text-ink-3">About the condition only: no product is named, so the email carries no safety information.</p>}
       </div>
     </div>
   );

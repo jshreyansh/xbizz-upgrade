@@ -38,7 +38,7 @@ export function useOpenPublishedAsset(): (asset: LibraryAsset) => void {
   const setAdSubject = useWorkspaceStore((s) => s.setAdSubject);
   const setAdCampaign = useWorkspaceStore((s) => s.setAdCampaign);
   const setSourcePayload = useWorkspaceStore((s) => s.setSourcePayload);
-  const setEmailAbout = useEmailStore((s) => s.setAbout);
+  const setEmailAbout = useEmailStore((s) => s.start);
 
   return (asset: LibraryAsset) => {
     const scenario = demoScenarios.find((s) => s.id === asset.scenarioId);
@@ -64,7 +64,7 @@ export function useOpenPublishedAsset(): (asset: LibraryAsset) => void {
     if (asset.email) {
       const { dossierId, ...about } = asset.email;
       setSourcePayload({ dossierId });
-      setEmailAbout(about);
+      setEmailAbout({ ...about, startPiece: null, attached: [], media: [] });
     }
     setProjectName(asset.title);
     setAssetType(asset.kind);

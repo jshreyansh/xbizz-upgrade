@@ -1,0 +1,6 @@
+﻿Where,Label,Goes to,Tracking
+Button,Book a follow-up,https://www.example.com/book,{{AppDocId}} per your Vault setup
+Document card,Velmora Mechanism of Action Panel,{{PieceLink}},Tracked by Vault
+Header and footer,Prescribing Information,{{PILink}},Tracked by Vault
+Header and footer,Important Safety Information,{{ISILink}},Tracked by Vault
+Footer,Unsubscribe,{{unsubscribe_product_link}},Recorded as product opt-out

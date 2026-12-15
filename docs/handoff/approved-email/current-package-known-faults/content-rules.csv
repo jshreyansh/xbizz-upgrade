@@ -1,0 +1,12 @@
+﻿Block,Lives in,Veeva document,Rep can leave it out,Rep can add a note,Claim,Expires,How Veeva enforces it
+Primary endpoint,Email Template,US-VEL-2611-0042,No,No,CL-014,2026-11-14,Fixed in the template HTML; Text locked
+Secondary endpoint,Email Fragment,US-VEL-2611-0044,Yes,"Yes, up to 255 characters",CL-031,2027-11-02,Listed in Related Email Fragments; rep picks it; {{customText(255)}} in the block
+Dosing,Email Template,US-VEL-2611-0042,No,No,CL-022,2026-11-14,Fixed in the template HTML; Text locked
+Durable responses,Email Template,US-VEL-2611-0042,No,No,CL-LT,2026-11-14,Fixed in the template HTML; Text locked
+Velmora support,Email Template,US-VEL-2611-0042,No,No,CL-SP,2026-11-14,Fixed in the template HTML; Text locked
+Cellular Pathway,Email Template,US-VEL-2611-0042,No,No,AP-VELM,2026-11-14,Fixed in the template HTML; Text locked
+Fragments a rep must pick,Email Template,US-VEL-2611-0042,,,,,"{{insertEmailFragments[1,1]}}"
+Subject line,Email Template,US-VEL-2611-0042,,,,,Rep picks one of 3: {{customText[…]}} in Subject
+Personal note,Email Template,US-VEL-2611-0042,,"Yes, up to 255 characters",,,{{customText(255)}} under the greeting
+Consent,Email Template,US-VEL-2611-0042,,,,,Check Consent = Yes: only HCPs who opted in for the product receive it
+Safety information,Template Fragment,US-VEL-2611-0043,No,No,,,{{emailTemplateFragment}}; cannot be removed

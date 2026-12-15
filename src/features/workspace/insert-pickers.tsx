@@ -7,7 +7,7 @@ import { Portal } from "@/components/ui/portal";
 import { Button, IconButton } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
-import { ProductArtwork } from "@/features/product-library/product-artwork";
+import { ProductArtwork, productPhoto } from "@/features/product-library/product-artwork";
 import { buildProductDetail } from "@/features/product-library/mock-product-detail";
 import type { LibraryProduct } from "@/features/product-library/product-library-types";
 import { LIBRARY_ASSETS } from "@/features/content-library/content-library-data";
@@ -111,6 +111,10 @@ export interface MediaItem {
   /** A variation and angle, or what it was used for. */
   note?: string;
   source: { kind: "Drug" | "Project"; name: string; id: string };
+  /** The picture's own address, when it is a file rather than drawn artwork. */
+  url?: string;
+  /** Drawn artwork, for a picture with no file. */
+  art?: { gradient: string; label: string };
 }
 
 const slug = (text: string) =>
@@ -128,6 +132,8 @@ export function brandImageItems(product: LibraryProduct): MediaItem[] {
         id: `${product.id}-${img.id}`,
         name: img.label,
         note: [variation.label, img.angle].filter(Boolean).join(" · "),
+        url: productPhoto(img.angle === "Lifestyle" ? "Lifestyle" : product.type, img.imageUrl),
+        art: { gradient: img.gradient, label: img.label },
         source: { kind: "Drug" as const, name: product.name, id: product.id },
         visual: (
           <div className="absolute inset-0 p-3" style={{ background: img.gradient }}>
@@ -151,6 +157,7 @@ export function workspaceMediaItems(products: LibraryProduct[], brandName: strin
       id: `wa-${a.id}`,
       name: a.name,
       note: a.note,
+      url: a.previewUrl,
       source: { kind: "Project" as const, name: a.origin, id: slug(a.origin) },
       visual: (
         // eslint-disable-next-line @next/next/no-img-element
@@ -161,6 +168,7 @@ export function workspaceMediaItems(products: LibraryProduct[], brandName: strin
     id: `la-${a.id}`,
     name: a.title,
     note: a.spec,
+    art: { gradient: a.gradient, label: a.metric ?? a.title },
     source: { kind: "Project" as const, name: a.title, id: a.id },
     visual: (
       <div className="absolute inset-0 flex flex-col justify-end p-3" style={{ background: a.gradient }}>

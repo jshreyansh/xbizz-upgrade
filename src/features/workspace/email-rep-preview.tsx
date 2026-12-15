@@ -8,12 +8,11 @@ import { Field } from "@/components/ui/field";
 import { Segmented, SegmentedButton } from "@/components/patterns/segmented";
 import { cn } from "@/lib/cn";
 import { EmailCanvas, recipientFor } from "@/features/workspace/email-canvas";
-import { getBlockRule, SENDER_AS_TITLE, SENDER_PLURAL } from "@/features/workspace/email-options";
+import { SENDER_AS_TITLE, SENDER_PLURAL, approvalEndsSoon } from "@/features/workspace/email-options";
 import type { EmailProject } from "@/features/workspace/email-project";
 import { Chip } from "@/components/ui/chip";
 
 type Consent = "in" | "none" | "out";
-const NOTE_MAX = 255;
 
 const CONSENT: Record<Consent, { title: string; detail: string; tone: string }> = {
   in: { title: "Opted in to email for this brand", detail: "Captured 12 Aug 2026, recorded in the CRM", tone: "border-ok-line bg-ok-bg text-ok" },
@@ -32,28 +31,38 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
   const { email, purpose } = p;
   const chooses = p.zoneType("blocks") === "choose";
   const choosesPiece = p.zoneType("piece") === "choose";
-  const canReorder = Boolean(email.repEdit.reorder);
-  const [orderedBlockIds, setOrderedBlockIds] = useState<string[]>(() => p.included.map((b) => b.id));
-  const [picked, setPicked] = useState<string[]>(() => p.included.map((b) => b.id));
+  const noteMax = p.platforms.noteLimit;
+  /* Veeva always lets the sender reorder the blocks they add. The Mandatory ones stay where the template puts them, first. */
+  const canReorder = p.platforms.veeva && p.optionalBlocks.length > 1;
+  const fixedBlocks = p.included.filter((b) => p.ruleFor(b.id).mandatory);
+  const [orderedBlockIds, setOrderedBlockIds] = useState<string[]>(() => [...fixedBlocks, ...p.optionalBlocks].map((b) => b.id));
+  const [picked, setPicked] = useState<string[]>(() => p.optionalBlocks.map((b) => b.id));
+  const move = (idx: number, by: -1 | 1) => {
+    const next = [...orderedBlockIds];
+    const [item] = next.splice(idx, 1);
+    next.splice(idx + by, 0, item);
+    setOrderedBlockIds(next);
+    setSent(false);
+  };
   const [note, setNote] = useState(p.sender.sampleNote);
   const recipient = recipientFor(p);
   const lastName = recipient.name.split(",")[0];
   const [pieces, setPieces] = useState<string[]>(p.attachedPieces.map((pc) => pc.id));
   /* Several approved subject lines: the rep picks one. */
-  const subjectOptions = email.subjectMode === "choice" ? email.subjects.map((i) => p.subjects[i]).filter(Boolean) : [];
+  const subjectOptions = p.subjectChoice ? email.subjects.map((i) => p.subjects[i]).filter(Boolean) : [];
   const [subject, setSubject] = useState(subjectOptions[0] ?? p.subject);
   const [consent, setConsent] = useState<Consent>("in");
   const [future, setFuture] = useState(false);
   const [sent, setSent] = useState(false);
-  const expired = future ? p.included.filter((b) => b.expires).map((b) => b.id) : [];
+  const expired = future ? p.included.filter((b) => approvalEndsSoon(b.expires)).map((b) => b.id) : [];
 
   const activePicked = orderedBlockIds.filter((id) => {
     const b = p.included.find((x) => x.id === id);
     if (!b) return false;
-    const rule = getBlockRule(email.blockRules, b.id);
+    const rule = p.ruleFor(b.id);
     return rule.mandatory || picked.includes(id);
   });
-  const sentBlocks = chooses || canReorder
+  const sentBlocks = chooses
     ? activePicked.map((id) => p.included.find((b) => b.id === id)).filter(Boolean)
     : p.included;
   const gone = sentBlocks.find((b) => b && expired.includes(b.id));
@@ -69,8 +78,8 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
           ? "Pick at least one block."
           : gone
             ? `The "${gone.title}" block's approval ended on ${gone.expires}. Remove it to send.`
-            : p.showNote && note.length > NOTE_MAX
-              ? `The note is over ${NOTE_MAX} characters.`
+            : p.showNote && noteMax !== null && note.length > noteMax
+              ? `The note is over ${noteMax} characters.`
               : null;
 
   return (
@@ -78,7 +87,7 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
       open
       onClose={onClose}
       title={`Try It as ${SENDER_AS_TITLE[email.sender]}`}
-      description={`Simulate how ${SENDER_PLURAL[email.sender]} personalise and select fragments before sending in ${p.professional ? "your CRM" : "your patient support platform"}.`}
+      description={`Simulate how ${SENDER_PLURAL[email.sender]} personalise the email before sending in ${p.professional ? "your CRM" : "your patient support platform"}.`}
       size="xl"
     >
       <div className="grid gap-5 lg:grid-cols-[320px_minmax(0,1fr)]">
@@ -126,20 +135,17 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
             </div>
           )}
 
-          {(chooses || canReorder) && (
+          {chooses && (
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-label font-bold text-ink-2">
-                  Content Blocks <span className="font-semibold text-ink-4">· {chooses ? "Select and Reorder" : "Reorder Allowed"}</span>
+                  Content Blocks <span className="font-semibold text-ink-4">· Choose What to Include</span>
                 </span>
-                {canReorder && (
-                  <span className="text-micro font-bold text-accent-violet">Reorder enabled</span>
-                )}
               </div>
               {orderedBlockIds.map((blockId, idx) => {
                 const b = p.included.find((item) => item.id === blockId);
                 if (!b) return null;
-                const rule = getBlockRule(email.blockRules, b.id);
+                const rule = p.ruleFor(b.id);
                 const isMandatory = rule.mandatory;
                 const on = isMandatory || picked.includes(b.id);
                 const isGone = expired.includes(b.id);
@@ -157,7 +163,6 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
                       aria-pressed={on}
                       disabled={isMandatory}
                       onClick={() => {
-                        if (isMandatory) return;
                         setPicked(on ? picked.filter((x) => x !== b.id) : [...picked, b.id]);
                         setSent(false);
                       }}
@@ -165,7 +170,7 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
                         "flex flex-1 min-w-0 items-center gap-2.5 text-left transition",
                         isMandatory ? "cursor-default opacity-90" : "cursor-pointer"
                       )}
-                      title={isMandatory ? "Mandatory fragment (locked by MLR rules)" : on ? "Deselect block" : "Select block"}
+                      title={isMandatory ? "Mandatory: always sent" : on ? "Leave it out" : "Include it"}
                     >
                       <span
                         className={cn(
@@ -200,19 +205,12 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
                       )}
                     </button>
 
-                    {/* Reorder Buttons if canReorder */}
-                    {canReorder && (
+                    {canReorder && !isMandatory && (
                       <div className="flex items-center gap-0.5 shrink-0 pl-1 border-l border-hair-2">
                         <button
                           type="button"
-                          disabled={idx === 0}
-                          onClick={() => {
-                            if (idx === 0) return;
-                            const nextOrder = [...orderedBlockIds];
-                            const [item] = nextOrder.splice(idx, 1);
-                            nextOrder.splice(idx - 1, 0, item);
-                            setOrderedBlockIds(nextOrder);
-                          }}
+                          disabled={idx === fixedBlocks.length}
+                          onClick={() => move(idx, -1)}
                           className="grid size-6 place-items-center rounded-chip text-ink-3 hover:bg-subtle hover:text-ink disabled:opacity-30 cursor-pointer disabled:cursor-default"
                           title="Move block up"
                         >
@@ -221,13 +219,7 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
                         <button
                           type="button"
                           disabled={idx === orderedBlockIds.length - 1}
-                          onClick={() => {
-                            if (idx === orderedBlockIds.length - 1) return;
-                            const nextOrder = [...orderedBlockIds];
-                            const [item] = nextOrder.splice(idx, 1);
-                            nextOrder.splice(idx + 1, 0, item);
-                            setOrderedBlockIds(nextOrder);
-                          }}
+                          onClick={() => move(idx, 1)}
                           className="grid size-6 place-items-center rounded-chip text-ink-3 hover:bg-subtle hover:text-ink disabled:opacity-30 cursor-pointer disabled:cursor-default"
                           title="Move block down"
                         >
@@ -244,22 +236,25 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
           {choosesPiece && (
             <div className="space-y-1.5">
               <span className="text-label font-bold text-ink-2">
-                Attached Documents <span className="font-semibold text-ink-4">· Select Which to Send</span>
+                Attached Documents <span className="font-semibold text-ink-4">· Choose What to Include</span>
               </span>
               {p.attachedPieces.map((pc) => {
-                const on = pieces.includes(pc.id);
+                const mandatory = p.pieceMandatory(pc.id);
+                const on = mandatory || pieces.includes(pc.id);
                 return (
                   <button
                     key={pc.id}
                     type="button"
                     aria-pressed={on}
+                    disabled={mandatory}
+                    title={mandatory ? "Mandatory: always sent" : undefined}
                     onClick={() => {
                       setPieces(on ? pieces.filter((x) => x !== pc.id) : [...pieces, pc.id]);
                       setSent(false);
                     }}
-                    className={cn("flex w-full cursor-pointer items-center gap-2.5 rounded-control border p-2 text-left text-body transition", on ? "border-brand/40 bg-tint/60" : "border-hair-2 bg-card")}
+                    className={cn("flex w-full items-center gap-2.5 rounded-control border p-2 text-left text-body transition", mandatory ? "cursor-default" : "cursor-pointer", on ? "border-brand/40 bg-tint/60" : "border-hair-2 bg-card")}
                   >
-                    <span className={cn("grid size-4 shrink-0 place-items-center rounded-chip border", on ? "border-brand bg-brand text-white" : "border-hair-3")}>{on && <Check className="size-3 stroke-[3]" />}</span>
+                    <span className={cn("grid size-4 shrink-0 place-items-center rounded-chip border", on ? "border-brand bg-brand text-white" : "border-hair-3")}>{mandatory ? <Lock className="size-2.5 stroke-[2.5]" /> : on && <Check className="size-3 stroke-[3]" />}</span>
                     <span className="min-w-0 flex-1 font-semibold text-ink">{pc.title}</span>
                   </button>
                 );
@@ -279,8 +274,8 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
                   setSent(false);
                 }}
               />
-              <div className={cn("mt-1 text-right text-caption", note.length > NOTE_MAX ? "font-extrabold text-danger" : "text-ink-4")}>
-                {note.length} / {NOTE_MAX}
+              <div className={cn("mt-1 text-right text-caption", noteMax !== null && note.length > noteMax ? "font-extrabold text-danger" : "text-ink-4")}>
+                {noteMax === null ? `${note.length} characters` : `${note.length} / ${noteMax}`}
               </div>
             </div>
           )}
@@ -294,7 +289,7 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
             <Send className="size-3.5" />
             Send
           </Button>
-          <p className="text-label text-ink-3">{SENDER_PLURAL[email.sender][0].toUpperCase() + SENDER_PLURAL[email.sender].slice(1)} can&apos;t upload files or add links. They only pick from what you approved.</p>
+          <p className="text-label text-ink-3">{`${SENDER_PLURAL[email.sender][0].toUpperCase()}${SENDER_PLURAL[email.sender].slice(1)} can't upload files or add links. They only pick from what you approved.`}</p>
 
           <div className="space-y-2 rounded-control border border-dashed border-hair-3 p-2.5">
             <span className="text-micro font-extrabold uppercase tracking-wide text-ink-4">Try What&apos;s Checked at Send</span>
@@ -312,7 +307,7 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
                 </SegmentedButton>
               ))}
             </Segmented>
-            {p.included.some((b) => b.expires) && (
+            {p.included.some((b) => approvalEndsSoon(b.expires)) && (
               <button
                 type="button"
                 aria-pressed={future}
@@ -323,7 +318,7 @@ export function EmailRepPreview({ project: p, onClose }: { project: EmailProject
                 className="flex w-full cursor-pointer items-center gap-2 text-left text-label text-ink-2"
               >
                 <span className={cn("grid size-4 shrink-0 place-items-center rounded-chip border", future ? "border-brand bg-brand text-white" : "border-hair-3")}>{future && <Check className="size-3 stroke-[3]" />}</span>
-                Jump to after {p.included.find((b) => b.expires)?.expires}, when a block&apos;s approval ends
+                Jump to after {p.included.find((b) => approvalEndsSoon(b.expires))?.expires}, when a block&apos;s approval ends
               </button>
             )}
           </div>

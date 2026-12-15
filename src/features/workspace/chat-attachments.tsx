@@ -56,9 +56,11 @@ export function useChatAttachments() {
 
   const accept = (picked: FileList | null) => {
     if (!picked || picked.length === 0) return;
+    /* Copied now: the input is cleared right after this, which empties the live FileList before the state update reads it. */
+    const chosen = Array.from(picked);
     setFiles((prev) => [
       ...prev,
-      ...Array.from(picked).map((file, i) => {
+      ...chosen.map((file, i) => {
         const kind = attachmentKind(file);
         return {
           id: `att-${Date.now()}-${i}`,

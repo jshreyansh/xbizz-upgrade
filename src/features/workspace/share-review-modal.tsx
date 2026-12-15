@@ -20,8 +20,9 @@ import { Portal } from "@/components/ui/portal";
 import { Segmented, SegmentedButton } from "@/components/patterns/segmented";
 import { captionLabel, type CaptionStyle } from "@/features/workspace/subtitle-sync";
 import { useIsTeamPlan } from "@/features/settings/settings-store";
-import { EmailVeevaCard } from "@/features/workspace/email-veeva-card";
-import type { veevaPackage } from "@/features/workspace/email-veeva-package";
+import { EmailPackageCard } from "@/features/workspace/email-package-card";
+import { EmailPlatformNotice } from "@/features/workspace/email-platform-notice";
+import type { EmailPackage } from "@/features/workspace/email-package";
 
 interface ShareReviewModalProps {
   open: boolean;
@@ -36,8 +37,12 @@ interface ShareReviewModalProps {
   onShowToast?: (message: string) => void;
   /** Video: the captions burned into the published video, which decides what Download offers. */
   captions?: CaptionStyle;
-  /** Email: what PromoMats asks for, which replaces the send and export options. */
-  veeva?: ReturnType<typeof veevaPackage>;
+  /** Email: a download for each platform chosen in Settings, which replaces the send and export options. */
+  email?: {
+    packages: EmailPackage[];
+    /** Why nothing can be downloaded: content in the published version has expired. */
+    blocked?: string;
+  };
 }
 
 type VideoDownload = "with" | "without";
@@ -53,7 +58,7 @@ export function ShareReviewModal({
   onExportDirect,
   onShowToast,
   captions = "off",
-  veeva,
+  email,
 }: ShareReviewModalProps) {
   /* Veeva PromoMats is a Team and Enterprise integration (pricing sheet). */
   const teamPlan = useIsTeamPlan();
@@ -251,8 +256,15 @@ export function ShareReviewModal({
                   </div>
                 </button>
 
-                {veeva && teamPlan ? (
-                  <EmailVeevaCard pkg={veeva} onDownloaded={(m) => onShowToast?.(m)} />
+                {email?.blocked ? (
+                  <div role="alert" className="rounded-panel border border-danger-line bg-danger-bg p-3.5 text-danger">
+                    <b className="block text-body-lg">This version can&apos;t be downloaded</b>
+                    <p className="mt-0.5 text-label">{email.blocked}</p>
+                  </div>
+                ) : email && email.packages.length === 0 ? (
+                  <EmailPlatformNotice why="It decides which package you download here and what can be changed when it's sent. Open Edit to check those choices before you download." />
+                ) : email ? (
+                  email.packages.map((pkg) => <EmailPackageCard key={pkg.id} pkg={pkg} onDownloaded={(m) => onShowToast?.(m)} />)
                 ) : (
                 <>
                 {/* Option B: Send to Veeva PromoMats */}
@@ -413,7 +425,7 @@ export function ShareReviewModal({
           {/* Footer */}
           <div className="p-4 px-6 border-t border-hair bg-canvas flex items-center justify-between">
             {/* The audit trail is a Team and Enterprise feature. */}
-            {teamPlan ? (
+            {teamPlan && !email ? (
               <div className="flex items-center gap-1.5 text-label text-ink-3">
                 <ShieldCheck className="size-3.5 text-ok" />
                 <span>21 CFR Part 11 and Veeva Audit Trail Verified</span>

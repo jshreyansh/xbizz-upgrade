@@ -12,7 +12,6 @@ import {
   Image as ImageIcon,
   Info,
   Layers,
-  Library,
   Megaphone,
   Paperclip,
   Search,
@@ -34,6 +33,7 @@ import { planningSources } from "@/features/workspace/mock-data";
 import { useBrandName } from "@/features/workspace/brand-catalogue";
 import { useEmailStore } from "@/features/workspace/email-store";
 import { AUDIENCE_LABEL, EMAIL_PURPOSES, emailSamplePrompts, libraryPieces, senderInfo } from "@/features/workspace/email-options";
+import { EmailMaterialsShelf } from "@/features/workspace/email-materials-shelf";
 import { ApprovedMaterialsModal } from "@/features/workspace/approved-materials-modal";
 import { EmailAboutFields } from "@/features/workspace/email-about-fields";
 import { Modal } from "@/components/ui/modal";
@@ -315,9 +315,8 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
   /* Approved materials attached for email */
   const [approvedMaterialsOpen, setApprovedMaterialsOpen] = useState(false);
   const emailAttached = useEmailStore((s) => s.attached);
-  const setEmailStore = useEmailStore((s) => s.set);
-  const allLibraryPieces = useMemo(() => libraryPieces(currentBrandName, emailAudience), [currentBrandName, emailAudience]);
-  const attachedPieces = useMemo(() => allLibraryPieces.filter((p) => emailAttached.includes(p.id)), [allLibraryPieces, emailAttached]);
+  const setEmailAttached = useEmailStore((s) => s.setAttached);
+  const allLibraryPieces = useMemo(() => (emailTherapy ? [] : libraryPieces(currentBrandName, emailAudience)), [currentBrandName, emailAudience, emailTherapy]);
 
   const preparePlan = () => {
     if (!requestIsSpecific) {
@@ -462,7 +461,7 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
       </ScreenHeader>
 
       {/* Center stage */}
-      <main className="flex-1 flex flex-col items-center justify-center px-4 py-8 sm:py-14">
+      <main className={cn("flex-1 flex flex-col items-center justify-center px-4", isEmail ? "py-6" : "py-8 sm:py-14")}>
         <div className="w-full flex flex-col items-center space-y-5">
           {/* ── Hero Heading ──
               The headline types itself and cycles between phrases of very
@@ -640,24 +639,6 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
                   onRemove={() => removeAttachment(file)}
                 />
               ))}
-              {isEmail &&
-                attachedPieces.map((piece) => (
-                  <span
-                    key={piece.id}
-                    className="inline-flex items-center gap-1.5 rounded-chip border border-tint-line bg-tint px-2.5 py-1 text-label font-bold text-brand-deep shadow-2xs"
-                  >
-                    <Library className="size-3 shrink-0" />
-                    <span className="max-w-44 truncate">{piece.title}</span>
-                    <button
-                      type="button"
-                      onClick={() => setEmailStore({ attached: emailAttached.filter((id) => id !== piece.id) })}
-                      className="grid size-4 cursor-pointer place-items-center rounded-full hover:bg-black/10 transition"
-                      title="Remove material"
-                    >
-                      <X className="size-2.5" />
-                    </button>
-                  </span>
-                ))}
             </div>
 
             <div className="p-6 pb-3">
@@ -672,7 +653,7 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) preparePlan();
                 }}
-                rows={4}
+                rows={isEmail ? 3 : 4}
                 placeholder={
                   isEmail
                     ? "Describe the email: who it's for, the one thing it should say, and what you want the doctor to do next."
@@ -683,6 +664,10 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
                 className="w-full resize-none bg-transparent text-subhead leading-relaxed outline-none placeholder:text-ink-4 text-ink font-normal"
               />
             </div>
+
+            {isEmail && !emailTherapy && !EMAIL_PURPOSES[emailPurpose].unbranded && (
+              <EmailMaterialsShelf pieces={allLibraryPieces} attached={emailAttached} brandName={currentBrandName} onChange={setEmailAttached} onBrowse={() => setApprovedMaterialsOpen(true)} />
+            )}
 
             {/* Bottom Toolbar */}
             <div
@@ -699,26 +684,6 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
                   <Paperclip className="size-3.5" />
                   <span>Attach</span>
                 </button>
-                {isEmail && (
-                  <button
-                    type="button"
-                    onClick={() => setApprovedMaterialsOpen(true)}
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-chip px-2.5 py-1.5 text-label font-bold transition-colors cursor-pointer",
-                      emailAttached.length > 0
-                        ? "border border-tint-line bg-tint text-brand-deep shadow-2xs"
-                        : "text-ink-3 hover:bg-tint hover:text-brand"
-                    )}
-                  >
-                    <Library className="size-3.5" />
-                    <span>Approved Materials</span>
-                    {emailAttached.length > 0 && (
-                      <span className="grid size-4 place-items-center rounded-full bg-brand text-white text-micro font-bold">
-                        {emailAttached.length}
-                      </span>
-                    )}
-                  </button>
-                )}
               </div>
 
               {/* Far Right Bottom Action: Send Arrow CTA */}
@@ -824,7 +789,7 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
           audience={emailAudience}
           allPieces={allLibraryPieces}
           selectedIds={emailAttached}
-          onConfirm={(ids) => setEmailStore({ attached: ids })}
+          onConfirm={setEmailAttached}
         />
       )}
       {contextField && (

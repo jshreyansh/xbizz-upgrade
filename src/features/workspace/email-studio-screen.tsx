@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   BarChart3,
   Bold,
   BookOpen,
@@ -47,7 +48,8 @@ import { VersionChip, type AssetVersion } from "@/features/workspace/version-tra
 import { PreviewPublishModal } from "@/features/workspace/preview-publish-modal";
 import type { PreflightCheck } from "@/features/workspace/preflight-panel";
 import { useMlrReview } from "@/features/workspace/mlr-review";
-import { ReviewStatusBanner, useAssetReview } from "@/features/review/asset-review";
+import { useCan } from "@/features/settings/view-as";
+import { useEmailPlatforms } from "@/features/settings/settings-store";
 import { InspectorTabButton, InspectorTabStrip, ReadOnlyChatNote } from "@/components/patterns/inspector-tabs";
 import { ReviewComments } from "@/features/workspace/review-comments";
 import type { AssetComment } from "@/features/workspace/asset-comments";
@@ -56,14 +58,18 @@ import { ChatAttachmentRow, useChatAttachments } from "@/features/workspace/chat
 import { EditorToolbar, ToolButton, toolbarDivider, type ToolbarItem, type ToolbarSelection } from "@/features/workspace/editor-toolbar";
 import { IconToggle, SizeStepper } from "@/features/workspace/canvas-text-toolbar";
 import { useEmailStore } from "@/features/workspace/email-store";
+import { useBlockFix } from "@/features/workspace/email-block-fix";
+import { EmailPlatformDialog } from "@/features/workspace/email-platform-notice";
 import { ZONE_NAME, ZONE_TYPE_LABEL, useEmailProject, type EmailZone, type ZoneType } from "@/features/workspace/email-project";
 import { EmailCanvas, type EmailView } from "@/features/workspace/email-canvas";
 import { EmailInsertDialogs, insertRequestFor, type EmailInsertRequest } from "@/features/workspace/email-insert";
 import { EmailRepPreview } from "@/features/workspace/email-rep-preview";
-import { EmailPublishPreview, emailPackage } from "@/features/workspace/email-export";
+import { EmailPublishPreview } from "@/features/workspace/email-export";
+import { htmlPackage } from "@/features/workspace/email-html-package";
+import { salesforcePackage } from "@/features/workspace/email-sfdc-package";
 import { veevaPackage } from "@/features/workspace/email-veeva-package";
 import { ShareReviewModal } from "@/features/workspace/share-review-modal";
-import { DEFAULT_EMAIL_STYLES, isUrl, LINK_STATUS, SENDER_AS_TITLE, SENDER_PLURAL, type EmailTypographyStyles } from "@/features/workspace/email-options";
+import { approvalEnded, approvalEndsSoon, DEFAULT_EMAIL_STYLES, isUrl, LINK_STATUS, platformNames, SENDER_AS_TITLE, SENDER_PLURAL, type EmailTypographyStyles } from "@/features/workspace/email-options";
 import { Chip } from "@/components/ui/chip";
 
 type PanelTab = "assistant" | "evidence" | "comments";
@@ -95,7 +101,7 @@ export function EmailStudioScreen() {
   const Who = who[0].toUpperCase() + who.slice(1);
   const one = p.sender.label.toLowerCase();
 
-  const [view, setView] = useState<EmailView>("inbox");
+  const [view, setView] = useState<EmailView>("desktop");
   const [selected, setSelected] = useState<string | null>(p.zones.includes("blocks") ? "blocks" : "opening");
   const [emailStyles, setEmailStyles] = useState<EmailTypographyStyles>(email.styles || DEFAULT_EMAIL_STYLES);
   const patchEmailStyles = (patch: Partial<EmailTypographyStyles>) => {
@@ -118,7 +124,12 @@ export function EmailStudioScreen() {
   const { message: toastMessage, open: toastOpen, tone: toastTone, showToast } = useToast();
 
   const reviewKey = `email:${p.title}`;
-  const assetReview = useAssetReview(reviewKey);
+  /* Emails skip SwishX's approval chain on every plan: MLR happens in PromoMats (decided 2026-12-15). */
+  const canEdit = useCan().can("create");
+  const platforms = useEmailPlatforms();
+  /* What the published version holds, so a block that expires later stops the download rather than quietly dropping out. */
+  const [publishedBlocks, setPublishedBlocks] = useState<string[]>([]);
+  const endedSince = p.blocks.find((b) => publishedBlocks.includes(b.id) && approvalEnded(b.expires));
   const mlrReview = useMlrReview(reviewKey, editCount);
   const submitted = studioMode === "review";
 
@@ -135,6 +146,10 @@ export function EmailStudioScreen() {
   useEffect(() => {
     chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages]);
+  const blockFix = useBlockFix(p, () => {
+    setCopilotPanelOpen(true);
+    setPanelTab("assistant");
+  });
   const handToChat = (context: { id: string; label: string; detail: string }, prompt: string) => {
     setCopilotPanelOpen(true);
     setPanelTab("assistant");
@@ -155,12 +170,14 @@ export function EmailStudioScreen() {
     setTimeout(() => {
       const lower = text.toLowerCase();
       let reply = `Done. Every number is still in the approved wording of its claim.`;
-      if (/shorter|shorten/.test(lower)) reply = "Shortened the opening to one sentence. The indication statement stays word for word.";
+      const fixed = blockFix.reply(text, attached);
+      if (fixed) reply = fixed;
+      else if (/shorter|shorten/.test(lower)) reply = "Shortened the opening to one sentence. The indication statement stays word for word.";
       else if (/no note|remove the note/.test(lower)) {
         setEmail({ repEdit: { ...email.repEdit, note: false } });
         reply = `${Who} can no longer add a note.`;
       } else if (/lock|fix the blocks/.test(lower)) {
-        setEmail({ repEdit: { ...email.repEdit, blocks: false } });
+        setEmail({ blockRules: p.rulesForAll(false) });
         reply = `The blocks are locked now: all ${who} send the same ones.`;
       }
       addChatMessage({ role: "swishx", text: reply });
@@ -177,9 +194,9 @@ export function EmailStudioScreen() {
       "header:heading": "Main subject heading",
       header: "Approved header visual and title",
       greeting: "Filled from the CRM record",
-      note: `The ${one} types it, up to 255 characters`,
-      blocks: t === "choose" ? `The ${one} picks which of the ${p.included.length} approved blocks to send` : "Every block is sent",
-      piece: t === "choose" ? `The ${one} ticks which documents to send` : "Every document goes as a link card",
+      note: p.platforms.noteLimit ? `The ${one} types it, up to ${p.platforms.noteLimit} characters` : `The ${one} types it`,
+      blocks: t === "choose" ? `The ${one} can leave out ${p.optionalBlocks.length} of the ${p.included.length} blocks` : "Every block is sent",
+      piece: t === "choose" ? `The ${one} can leave out ${p.optionalPieces.length} of the ${p.attachedPieces.length} documents` : p.platforms.salesforce && !p.platforms.veeva && !p.platforms.html ? "Every document goes as an attachment" : "Every document goes with the email",
       cta: p.cta.status === "missing" ? "Goes nowhere yet" : `Goes to ${p.cta.dest}`,
       signoff: p.isHQ ? "The brand team" : "Filled from the sender's profile",
       isi: "Current ISI, inserted by SwishX",
@@ -187,7 +204,7 @@ export function EmailStudioScreen() {
     };
     return tokens[id] ?? "Approved text";
   };
-  const switchable = !p.isHQ && (sel === "note" || sel === "blocks" || sel === "piece");
+  const switchable = !p.fixed && (sel === "note" || sel === "blocks" || sel === "piece");
 
   let toolbarSelection: ToolbarSelection | null = null;
   if (sel && !submitted) {
@@ -510,14 +527,15 @@ export function EmailStudioScreen() {
             ),
           });
         }
-        items.push({
-          key: "note-limit",
-          node: (
-            <span className="rounded-chip bg-tint px-2 py-0.5 text-micro font-bold text-brand-deep">
-              Max 255 chars
-            </span>
-          ),
-        });
+        if (p.platforms.noteLimit)
+          items.push({
+            key: "note-limit",
+            node: (
+              <span className="rounded-chip bg-tint px-2 py-0.5 text-micro font-bold text-brand-deep">
+                Up to {p.platforms.noteLimit} characters
+              </span>
+            ),
+          });
       } else if (sel === "opening") {
         items.push(toolbarDivider("d-open"));
         items.push({
@@ -578,29 +596,30 @@ export function EmailStudioScreen() {
                 <span className="text-label text-ink-3">{Who}</span>
                 <Segmented>
                   <SegmentedButton
-                    active={!email.repEdit.blocks}
+                    active={p.optionalBlocks.length === 0}
                     onClick={() => {
-                      setEmail({ repEdit: { ...email.repEdit, blocks: false } });
+                      setEmail({ blockRules: p.rulesForAll(false) });
                       edited();
                     }}
                   >
                     Fixed Blocks
                   </SegmentedButton>
                   <SegmentedButton
-                    active={email.repEdit.blocks}
+                    active={p.optionalBlocks.length > 0}
                     onClick={() => {
-                      setEmail({ repEdit: { ...email.repEdit, blocks: true } });
+                      /* Already choosing: keep what was set block by block. */
+                      if (p.optionalBlocks.length === 0) setEmail({ blockRules: p.rulesForAll(true) });
                       edited();
                     }}
                   >
-                    Rep Chooses
+                    Let Them Choose
                   </SegmentedButton>
                 </Segmented>
               </span>
             ),
           });
         }
-        items.push({
+        if (!p.textOnly) items.push({
           key: "blk-chart",
           node: (
             <ToolButton
@@ -726,7 +745,7 @@ export function EmailStudioScreen() {
             </div>
           ),
         });
-        items.push({
+        if (!p.textOnly) items.push({
           key: "sign-photo",
           node: (
             <ToolButton
@@ -759,7 +778,7 @@ export function EmailStudioScreen() {
                       edited();
                     }}
                   >
-                    Fixed Attachments
+                    Send All
                   </SegmentedButton>
                   <SegmentedButton
                     active={email.repEdit.piece}
@@ -768,7 +787,7 @@ export function EmailStudioScreen() {
                       edited();
                     }}
                   >
-                    Rep Chooses
+                    Let Them Choose
                   </SegmentedButton>
                 </Segmented>
               </span>
@@ -811,7 +830,7 @@ export function EmailStudioScreen() {
           key: "foot-note",
           node: (
             <span className="text-caption font-semibold text-ink-3">
-              Unsubscribe and job code tokens managed automatically for {p.email.channel ? p.email.channel.toUpperCase() : "CRM"}
+              Unsubscribe and job code tokens managed automatically for {platformNames(platforms)}
             </span>
           ),
         });
@@ -850,7 +869,7 @@ export function EmailStudioScreen() {
   /* ── Checks before MLR ── */
   const noAlt = email.media.filter((m) => (m.kind === "image" || m.kind === "video") && !m.alt.trim());
   const unmatched = email.media.filter((m) => m.newClaims.length > 0);
-  const expiring = p.included.filter((b) => b.expires);
+  const expiring = p.included.filter((b) => approvalEndsSoon(b.expires));
   const htmlSize = 21400 + p.included.length * 2300 + email.media.length * 1100;
   const checks: PreflightCheck[] = [
     { id: "claims", source: "MLR", title: `Every number traces to an approved claim · ${p.claimIds.length} claims`, detail: p.included.map((b) => `${b.claimId} · ${b.source}`).join(" · ") || "No claims in this email" },
@@ -924,7 +943,7 @@ export function EmailStudioScreen() {
   const closeComment = (id: string, status: "resolved" | "rejected", note: string) =>
     setComments((prev) => prev.map((c) => (c.id === id ? { ...c, status, closedBy: "user", closedReason: note, closedInVersion: publishedCount + 1 } : c)));
   /* Comments come from the shared link, so there are none to read until it has been published. */
-  const published = submitted || publishedCount > 0 || !!assetReview.item;
+  const published = submitted || publishedCount > 0;
 
   const startEditing = () => {
     setStudioMode("editor");
@@ -938,22 +957,9 @@ export function EmailStudioScreen() {
     setComments((prev) => (prev.length ? prev : teamComments()));
     setPublishedCount((n) => n + 1);
     setSelected(null);
-    setView("inbox");
-    const flags = checks.filter((c) => c.severity === "blocker").length;
-    const item = assetReview.submit({
-      key: reviewKey,
-      title: p.title,
-      kind: "email",
-      brand: brandName,
-      spec: `${p.sender.long} · ${p.included.length} blocks · ${p.links.length} links`,
-      version: `Version ${publishedCount + 1}`,
-      ownerId: assetReview.me,
-      /* Illustration: the email's own header, as its card in the queue. */
-      preview: { gradient: "linear-gradient(150deg, #3b2370, #1f2937)", badge: "Approved Email", metric: purpose.label, metricLabel: `${emailPackage(p).filter((r) => !r.already).length} items for MLR` },
-      stages: assetReview.stages,
-      check: { flags, summary: flags ? "A link has no destination." : "Every claim resolves to an approved source." },
-    });
-    showToast(item.status === "in_review" ? `Submitted for review · ${item.stages[item.stageIndex]?.name} is next` : `Published · Export it to your ${p.professional ? "CRM" : "email platform"} when it's approved`);
+    setView("desktop");
+    setPublishedBlocks(p.included.map((b) => b.id));
+    showToast("Published · Download it from Share");
   };
 
   const versions: AssetVersion[] = submitted
@@ -990,8 +996,9 @@ export function EmailStudioScreen() {
                   <div className="space-y-0.5 pl-6">
                     {[
                       { id: "header:logo", label: "Logo and Brand Mark" },
-                      { id: "header:links", label: "Safety Links (PI / ISI)" },
-                      { id: "header:image", label: "Hero Image" },
+                      /* A disease email has no product, so no safety links. */
+                      ...(p.unbranded ? [] : [{ id: "header:links", label: "Safety Links (PI / ISI)" }]),
+                      ...(p.textOnly ? [] : [{ id: "header:image", label: "Hero Image" }]),
                       { id: "header:heading", label: "Subject Heading" },
                     ].map((sub) => (
                       <button
@@ -1022,16 +1029,30 @@ export function EmailStudioScreen() {
                   )}
                 >
                   <span className={cn("size-2 shrink-0 rounded-sm", DOT[t])} />
-                  <span className="min-w-0 flex-1 truncate text-label font-bold text-ink">{media ? media.title : ZONE_NAME[id as EmailZone]}</span>
+                  <span className="min-w-0 flex-1 truncate text-label font-bold text-ink">{media ? media.title : id === "opening" && p.unbranded ? "Opening" : ZONE_NAME[id as EmailZone]}</span>
                   {media?.from === "upload" && <span className="rounded-chip bg-warn-bg px-1 text-micro font-extrabold text-warn">New</span>}
                 </button>
               )}
               {id === "blocks" && !submitted && (
                 <div className="space-y-0.5 py-1 pl-7">
                   {p.blocks.map((b) => {
-                    const on = !email.offBlocks.includes(b.id);
+                    const ended = approvalEnded(b.expires);
+                    const on = p.included.includes(b);
+                    if (ended)
+                      return (
+                        <div key={b.id} title={`Approval ended ${b.expires}`} className="flex items-center gap-1.5 py-0.5 text-label text-ink-3">
+                          <AlertTriangle className="size-3 shrink-0 text-danger" />
+                          <span className="truncate">{b.title}</span>
+                          <button type="button" onClick={() => blockFix.start(b)} className="focus-ring ml-auto shrink-0 cursor-pointer rounded-chip text-micro font-bold text-brand hover:underline">
+                            Fix in Chat
+                          </button>
+                        </div>
+                      );
                     return (
-                      <label key={b.id} className="flex cursor-pointer items-center gap-1.5 py-0.5 text-label text-ink-3">
+                      <label
+                        key={b.id}
+                        className="flex cursor-pointer items-center gap-1.5 py-0.5 text-label text-ink-3"
+                      >
                         <input
                           type="checkbox"
                           checked={on}
@@ -1042,6 +1063,7 @@ export function EmailStudioScreen() {
                           className="accent-brand"
                         />
                         <span className="truncate">{b.title}</span>
+                        {on && !p.ruleFor(b.id).mandatory && <span className="ml-auto shrink-0 text-micro font-bold text-ok">Optional</span>}
                       </label>
                     );
                   })}
@@ -1057,12 +1079,12 @@ export function EmailStudioScreen() {
   const toolbar = submitted ? (
     <div className="flex h-12 shrink-0 items-center gap-2 border-b border-hair bg-card px-4">
       <span className="shrink-0 text-label font-bold text-ink">Shared Review</span>
-      <span className="truncate text-label text-ink-3">{downloaded ? "Package downloaded. Upload it in Veeva PromoMats, where MLR review happens." : "Share it to download the package for Veeva PromoMats."}</span>
+      <span className="truncate text-label text-ink-3">{downloaded ? (p.platforms.veeva ? "Downloaded. MLR review happens in Veeva PromoMats." : "Downloaded.") : p.platforms.unset ? "Choose where your emails are sent from in Share, then download it." : `Share it to download the package for ${platformNames(platforms)}.`}</span>
     </div>
   ) : (
     <EditorToolbar
       selection={toolbarSelection}
-      menus={["image", "video", "link"]}
+      menus={p.textOnly ? ["link"] : ["image", "video", "link"]}
       onInsert={(menu, option) => {
         const request = insertRequestFor(option);
         if (request) setInsert({ request });
@@ -1074,37 +1096,21 @@ export function EmailStudioScreen() {
     />
   );
 
-  const inboxLabel = p.audience === "PT_Committee"
-    ? "P&T Committee Inbox"
-    : p.professional
-      ? "Doctor's Inbox"
-      : p.audience === "Patient"
-        ? "Patient's Inbox"
-        : "Consumer Inbox";
-
-  const availableViews: EmailView[] = submitted
-    ? ["inbox", "phone", "nopics"]
-    : ["inbox", "phone", ...(p.isHQ ? [] : (["zones"] as EmailView[])), "nopics"];
+  /* The published copy is for reading, so it has no "what can be changed" view. */
+  const availableViews: EmailView[] = ["desktop", "phone", ...(submitted || p.fixed ? [] : (["zones"] as EmailView[]))];
 
   const main = (
     <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[#eef1ed]">
-      {submitted && assetReview.item && <ReviewStatusBanner item={assetReview.item} onEdit={startEditing} />}
       <div className="flex shrink-0 flex-wrap items-center justify-center gap-3 px-4 pt-4">
         <Segmented>
           {availableViews.map((v) => (
             <SegmentedButton key={v} active={view === v} onClick={() => setView(v)}>
-              {v === "inbox"
-                ? inboxLabel
-                : v === "phone"
-                  ? "Phone"
-                  : v === "zones"
-                    ? (p.email.sender === "rep" ? "What Reps Can Change" : p.email.sender === "msl" ? "What MSLs Can Change" : "What Senders Can Change")
-                    : "Images Off"}
+              {v === "desktop" ? "Desktop" : v === "phone" ? "Phone" : p.email.sender === "rep" ? "What Reps Can Change" : p.email.sender === "msl" ? "What MSLs Can Change" : "What Senders Can Change"}
             </SegmentedButton>
           ))}
         </Segmented>
       </div>
-      {view === "zones" && !p.isHQ && (
+      {view === "zones" && !p.fixed && (
         <div className="flex shrink-0 flex-wrap justify-center gap-3 px-4 pt-2.5 text-label text-ink-3">
           {(["lock", "auto", "choose", "type"] as ZoneType[]).map((t) => (
             <span key={t} className="inline-flex items-center gap-1.5">
@@ -1130,7 +1136,7 @@ export function EmailStudioScreen() {
   const mediaClaims = p.claimIds.filter((id) => !claimBlocks.some((b) => b.claimId === id));
   const otherBlocks = p.blocks.filter((b) => !claimBlocks.includes(b));
   const claimCard = (b: (typeof p.blocks)[number], status: string, tone: string) => (
-    <div key={b.id} className={cn("rounded-control border p-3", b.expires ? "border-warn-line bg-warn-bg" : "border-hair bg-canvas")}>
+    <div key={b.id} className={cn("rounded-control border p-3", approvalEnded(b.expires) || approvalEndsSoon(b.expires) ? "border-warn-line bg-warn-bg" : "border-hair bg-canvas")}>
       <div className="mb-1 flex items-center justify-between gap-2">
         <span className="rounded-glyph bg-tint px-2 py-0.5 text-micro font-bold text-brand-deep">{b.claimId}</span>
         <span className={cn("text-caption font-bold", tone)}>{status}</span>
@@ -1138,7 +1144,7 @@ export function EmailStudioScreen() {
       <h4 className="text-body font-bold text-ink">{b.text}</h4>
       <p className="mt-1 text-caption text-ink-3">
         {b.source}
-        {b.expires ? ` · approval ends ${b.expires}` : ""}
+        {b.expires ? ` · approval ${approvalEnded(b.expires) ? "ended" : "ends"} ${b.expires}` : ""}
       </p>
       <button
         type="button"
@@ -1175,7 +1181,6 @@ export function EmailStudioScreen() {
         <ReviewComments
           comments={comments}
           stampLabel={commentAt}
-          review={assetReview.item}
           canClose={!submitted}
           onAddAsSuggestion={
             submitted
@@ -1210,7 +1215,7 @@ export function EmailStudioScreen() {
                   </div>
                   {!submitted && msg.role === "swishx" && idx === chatMessages.length - 1 && (
                     <div className="flex flex-wrap gap-1.5 pt-1">
-                      {["Make the opening shorter", "Lock the blocks", "Remove the note"].map((chip) => (
+                      {(blockFix.chips ?? ["Make the opening shorter", ...(p.fixed ? [] : ["Lock the blocks", "Remove the note"])]).map((chip) => (
                         <button
                           key={chip}
                           type="button"
@@ -1284,7 +1289,7 @@ export function EmailStudioScreen() {
             <>
               <div className="pt-1 text-micro font-extrabold uppercase tracking-[0.12em] text-ink-3">Not Counted</div>
               {otherBlocks.map((b) =>
-                b.newClaim && !email.offBlocks.includes(b.id) ? claimCard(b, "New claim · goes to MLR", "text-warn") : claimCard(b, "Approved · not used", "text-ink-4")
+                b.newClaim && !email.offBlocks.includes(b.id) ? claimCard(b, "New claim · goes to MLR", "text-warn") : approvalEnded(b.expires) ? claimCard(b, "Approval ended", "text-danger") : claimCard(b, "Approved · not used", "text-ink-4")
               )}
             </>
           )}
@@ -1330,14 +1335,14 @@ export function EmailStudioScreen() {
             <VersionChip versions={versions} variant="button" />
             {submitted ? (
               <>
-                {assetReview.canEdit && (
+                {canEdit && (
                   <Button size="sm" variant="secondary" onClick={startEditing} className="gap-1.5 px-3.5 font-bold">
                     <Pencil className="size-3.5" />
                     Edit
                   </Button>
                 )}
                 {/* Not held for approval: MLR happens in PromoMats, and this is what goes there. */}
-                {assetReview.canEdit && (
+                {canEdit && (
                   <Button size="sm" onClick={() => setExportOpen(true)} className="gap-1.5 px-4 font-bold">
                     <Share2 className="size-3.5" />
                     Share
@@ -1346,7 +1351,7 @@ export function EmailStudioScreen() {
               </>
             ) : (
               <>
-                {!p.isHQ && (
+                {!p.fixed && (
                   <Button size="sm" variant="secondary" onClick={() => setRepOpen(true)} className="gap-1.5 px-3.5 font-bold">
                     <Send className="size-3.5" />
                     Try It as {SENDER_AS_TITLE[email.sender]}
@@ -1374,11 +1379,12 @@ export function EmailStudioScreen() {
       overlay={
         <>
           <Toast message={toastMessage} open={toastOpen} tone={toastTone} />
+          <EmailPlatformDialog />
           {insert && (
             <EmailInsertDialogs
               request={insert.request}
               brandName={brandName}
-              audience={p.audience}
+              audience={p.unbranded ? "Consumer" : p.audience}
               lead={p.included[0]}
               onClose={() => setInsert(null)}
               onInsert={(m) => {
@@ -1400,11 +1406,6 @@ export function EmailStudioScreen() {
               kind="email"
               review={mlrReview}
               checks={checks}
-              submit={
-                assetReview.stages.length
-                  ? { label: assetReview.item?.status === "changes" ? "Resubmit for Review" : "Submit for Review", route: assetReview.stages.map((st) => st.name) }
-                  : undefined
-              }
               onClose={() => setPublishOpen(false)}
               onPublish={publish}
               preview={<EmailPublishPreview p={p} />}
@@ -1416,7 +1417,14 @@ export function EmailStudioScreen() {
             assetType="email"
             assetTitle={p.title}
             brandName={p.brandName}
-            veeva={exportOpen ? veevaPackage(p) : undefined}
+            email={
+              exportOpen
+                ? {
+                    packages: platforms.map((id) => (id === "veeva" ? veevaPackage : id === "sfdc" ? salesforcePackage : htmlPackage)(p, email.packageLinks)),
+                    blocked: endedSince && `The "${endedSince.title}" block's approval ended on ${endedSince.expires}. Open Edit and choose Fix in Chat on that block, then publish again.`,
+                  }
+                : undefined
+            }
             onShowToast={(m) => {
               showToast(m);
               if (m.startsWith("Downloaded")) setDownloaded(true);

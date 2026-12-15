@@ -1,0 +1,28 @@
+﻿Document number,Document name,Veeva document type,Field,Field API name,Value,Required,Where to set it,What it does in Vault CRM
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Source file,file,template/email-template.html,Yes,Upload: choose file,The email body reps send
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Assets,assets__v,template/assets.zip,No,Assets field,"Images, hosted by Vault"
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Product,product__v,Velmora,Yes,Doc Info,Matched to the CRM product by its External ID
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Country,country__v,United States,Yes,Doc Info,"Needs a Vault country abbreviation, or the sync fails"
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Language,language__v,English,Yes,Doc Info,Language of the email in the rep's library
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Expiration Date,expiration_date__v,2026-11-14,No,Doc Info,Expired in CRM on the next sync after this date
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Subject,subject__v,"{{customText[Following up on our Velmora conversation|The Velmora data we discussed|Your Velmora leave-behind, as promised]}}",Yes,Doc Info,Subject line of the sent email (255 characters at most)
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,From Address,from_address__v,priya.menon@corvane.com,Yes,Doc Info,From address of the sent email
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,From Name,from_name__v,{{userName}},No,Doc Info,From name of the sent email
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Reply To Address,reply_to_address__v,{{userEmailAddress}},No,Doc Info,Where replies go; the From Address if blank
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Reply To Name,reply_to_name__v,{{userName}},No,Doc Info,Name replies go to
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Check Consent,check_consent__v,Yes,No,Doc Info,"check_consent__v: Yes, No or Default"
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Email Template Type,email_template_type__v,(leave blank),No,Doc Info,Blank means a standard template
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Restrict Fragments by Product,restrict_fragments_by_product__v,Yes,No,Doc Info,Reps only see fragments for the same product
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Hide from CRM Library,crm_hidden__v,No,No,Doc Info,hidden__v: hides it from the rep's library
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Email Template,Key Message,key_message__v,Primary endpoint,No,Doc Info,Key message recorded on the sent-email activity
+US-VEL-2611-0043,Velmora ISI Footer (HCP email),Template Fragment,Source file,file,template-fragment/isi-footer.html,Yes,Upload: choose file,The email body reps send
+US-VEL-2611-0043,Velmora ISI Footer (HCP email),Template Fragment,Product,product__v,Velmora,Yes,Doc Info,Matched to the CRM product by its External ID
+US-VEL-2611-0043,Velmora ISI Footer (HCP email),Template Fragment,Country,country__v,United States,Yes,Doc Info,"Needs a Vault country abbreviation, or the sync fails"
+US-VEL-2611-0043,Velmora ISI Footer (HCP email),Template Fragment,Language,language__v,English,Yes,Doc Info,Language of the email in the rep's library
+US-VEL-2611-0043,Velmora ISI Footer (HCP email),Template Fragment,Expiration Date,expiration_date__v,2027-11-02,No,Doc Info,Expired in CRM on the next sync after this date
+US-VEL-2611-0044,Velmora Email Fragment: Secondary endpoint,Email Fragment,Source file,file,fragments/01-secondary-endpoint.html,Yes,Upload: choose file,The email body reps send
+US-VEL-2611-0044,Velmora Email Fragment: Secondary endpoint,Email Fragment,Product,product__v,Velmora,Yes,Doc Info,Matched to the CRM product by its External ID
+US-VEL-2611-0044,Velmora Email Fragment: Secondary endpoint,Email Fragment,Country,country__v,United States,Yes,Doc Info,"Needs a Vault country abbreviation, or the sync fails"
+US-VEL-2611-0044,Velmora Email Fragment: Secondary endpoint,Email Fragment,Language,language__v,English,Yes,Doc Info,Language of the email in the rep's library
+US-VEL-2611-0044,Velmora Email Fragment: Secondary endpoint,Email Fragment,Expiration Date,expiration_date__v,2027-11-02,No,Doc Info,Expired in CRM on the next sync after this date
+US-VEL-2611-0044,Velmora Email Fragment: Secondary endpoint,Email Fragment,Key Message,key_message__v,Secondary endpoint,No,Doc Info,Key message recorded on the sent-email activity

@@ -219,6 +219,9 @@ const PHOTO: Partial<Record<ArtworkKind, string>> = {
   Device: "/products/device.jpg",
 };
 
+/** The photo a product tile shows, for anything that needs the file itself. None for the drawn kinds. */
+export const productPhoto = (kind: ArtworkKind, photoUrl?: string) => photoUrl ?? PHOTO[kind];
+
 /** Tighter, single-subject crops of the same photography — for small
  *  selector chips (the Create Brand dosage-form picker) where a full-bleed
  *  hero crop reads as a texture rather than a recognizable object. */

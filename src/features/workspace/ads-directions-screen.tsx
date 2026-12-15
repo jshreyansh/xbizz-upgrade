@@ -26,6 +26,7 @@ import { ChatComposer, ComposerAttachButton } from "@/components/patterns/chat-c
 import { ComposerTray } from "@/components/patterns/composer-tray";
 import { SwishXMark } from "@/components/ui/swishx-mark";
 import { LogoMark } from "@/components/ui/logo-mark";
+import { BudgetCard } from "@/components/patterns/budget-card";
 import { ScreenHeader } from "@/components/patterns/screen-header";
 import { ActionBar } from "@/components/patterns/action-bar";
 import { SplitLayout } from "@/components/patterns/workbench-layout";
@@ -951,20 +952,9 @@ export function AdsDirectionsScreen() {
                       const carousels = count(["carousel"]);
                       const documents = count(["document"]);
                       const searches = count(["text"]);
-                      const over = overBudget;
                       return (
-                        <div className="rounded-panel border border-white/10 bg-[#121614] p-4 text-white shadow-md">
-                          <div className="flex flex-col justify-between gap-2 border-b border-white/10 pb-2.5 sm:flex-row sm:items-center">
-                            <div>
-                              <div className="text-label font-extrabold uppercase tracking-wider text-white/60">Project Budget</div>
-                              <div className="text-subhead font-[850] text-white">{placementsPicked ? <>⚡ {credits.toLocaleString()} credits</> : "Pick where it runs"}</div>
-                            </div>
-                            <div className="text-label text-white/70">
-                              <span>Team Balance: </span>
-                              <strong className={cn("font-bold", over ? "text-warn-on-dark" : "text-ok-on-dark")}>{creditBalance.toLocaleString()} credits</strong>
-                            </div>
-                          </div>
-                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-label text-white/75">
+                        <BudgetCard credits={placementsPicked ? credits : null} prompt="Pick where it runs" balance={creditBalance}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
                             <span>
                               Ads: <strong className="font-semibold text-white">{kept.length}</strong>
                               {kept.length > 0 && <>{" "}({[videos && `${videos} video`, stills && `${stills} image`, carousels && `${carousels} carousel`, documents && `${documents} document`, searches && `${searches} search`].filter(Boolean).join(", ")})</>}
@@ -976,7 +966,7 @@ export function AdsDirectionsScreen() {
                               Estimated Making Time: <strong className="font-semibold text-white">~{videos ? "8–10" : "2–3"} min</strong>
                             </span>
                           </div>
-                        </div>
+                        </BudgetCard>
                       );
                     })()}
                     {/* Over the balance: what's short, and how to fix it. */}

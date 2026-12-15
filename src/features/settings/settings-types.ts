@@ -370,6 +370,8 @@ export interface NotificationPref {
   inAppSupported: boolean;
 }
 
+/** Where approved emails are sent from. Version 1 has these three (decided 2026-12-15). */
+export type EmailPlatform = "veeva" | "sfdc" | "html";
 export type IntegrationId = "veeva" | "teams" | "imessage";
 export type IntegrationStatus = "connected" | "not-connected" | "verifying" | "error";
 

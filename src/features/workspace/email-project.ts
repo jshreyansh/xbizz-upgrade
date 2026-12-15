@@ -1,12 +1,16 @@
 "use client";
 
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
+import { useEmailPlatforms } from "@/features/settings/settings-store";
 import { useBrandName } from "@/features/workspace/brand-catalogue";
 import { DOSSIERS } from "@/features/workspace/brand-modal-data";
 import { brandAdFacts } from "@/features/workspace/ad-options";
+import { conditionPhrase } from "@/features/workspace/ad-subject";
 import { useProjectIndication } from "@/features/workspace/indication-rows";
 import { useEmailStore } from "@/features/workspace/email-store";
-import { EMAIL_PURPOSES, approvedLinks, ctaLink, emailBlocks, emailLinks, emailTemplates, isProfessional, libraryPieces, senderInfo, sourceBlocks } from "@/features/workspace/email-options";
+import { diseaseClaims } from "@/features/therapy-library/disease-extras";
+import { useTherapyLibraryStore } from "@/features/therapy-library/therapy-library-store";
+import { approvalEnded, approvedLinks, blockRule, ctaLink, diseaseBlocks, emailBlocks, emailLinks, emailTemplates, isProfessional, libraryPieces, platformRules, purposeDef, senderInfo, sourceBlocks, uploadedPiece, type EmailBlockRule } from "@/features/workspace/email-options";
 
 /** The parts of an email, top to bottom. Inserted images and links are "m:" + their id. */
 export type EmailZone =
@@ -56,33 +60,67 @@ export function useEmailProject() {
   const brandId = DOSSIERS[dossierId]?.brandId ?? dossierId;
   const indication = useProjectIndication();
   const lead = indication.only ?? indication.picked[0] ?? indication.options[0];
-  const condition = lead?.condition ?? "the indication";
   const email = useEmailStore();
-  const purpose = EMAIL_PURPOSES[email.purpose];
+  /* Started from a disease, not a product: nothing in the email may name or imply one. */
+  const aboutDisease = !!email.therapy;
+  /* "Lung Cancer +1" reads as its first disease in a sentence. */
+  const diseaseName = email.therapy?.replace(/ \+\d+$/, "");
+  const diseaseDossiers = useTherapyLibraryStore((s) => s.dossiers);
+  const condition = diseaseName ? conditionPhrase(diseaseName) : (lead?.condition ?? "the indication");
+  const purpose = purposeDef(email.purpose, aboutDisease);
   const audience = email.audience;
   const professional = isProfessional(audience);
-  const unbranded = !!purpose.unbranded;
+  const unbranded = aboutDisease || !!purpose.unbranded;
   const sender = senderInfo(email.sender, audience);
   const isHQ = email.sender === "hq";
+  /* What the platforms chosen in Settings allow. Until one is chosen, or when only a file goes out, there is nothing a sender can be offered. */
+  const platforms = platformRules(useEmailPlatforms());
+  const fixed = isHQ || platforms.unset || platforms.fileOnly;
+  const textOnly = email.kind === "text";
   const library = libraryPieces(brandName, audience);
   const pieces = library.filter((p) => p.linkable);
   const startPiece = unbranded ? undefined : pieces.find((p) => p.id === email.startPiece);
   /* The pieces the user attached from approved materials or startPiece. */
-  const attachedPieces = unbranded
+  const approvedAttached = unbranded
     ? []
     : pieces.filter((p) => email.attached.includes(p.id) || p.id === email.startPiece).sort((a, b) => Number(b.id === startPiece?.id) - Number(a.id === startPiece?.id));
+  /* Then the marketer's own documents. MLR hasn't seen those, so no claim is drafted from them. */
+  const attachedPieces = [...approvedAttached, ...email.uploads.map(uploadedPiece)];
+  const ownDossiers = dossierId.split(",").flatMap((id) => diseaseDossiers.filter((d) => d.id === id || d.diseaseId === id));
+  const citedClaims = ownDossiers.flatMap(diseaseClaims);
   /* The dossier's blocks, then approved blocks from attached materials, one per file the user added, and custom blocks from chat. */
   const blocks = [
-    ...emailBlocks(brandId, brandName, email.sender, audience, condition, email.purpose).map((b) => ({ ...b, group: "dossier" as const })),
-    ...sourceBlocks(attachedPieces, email.files),
+    ...(aboutDisease
+      ? diseaseBlocks(citedClaims.length ? citedClaims : diseaseClaims({ id: dossierId, disease: diseaseName ?? brandName, status: "ready" }))
+      : emailBlocks(brandId, brandName, email.sender, audience, condition, email.purpose)
+    ).map((b) => ({ ...b, group: "dossier" as const })),
+    ...sourceBlocks(approvedAttached, email.files),
     ...(email.extraBlocks || []),
-  ];
-  const included = blocks.filter((b) => !email.offBlocks.includes(b.id));
-  const templates = emailTemplates(brandName, audience, condition);
+  ].map((b) => (email.blockFixes[b.id] ? { ...b, ...email.blockFixes[b.id] } : b));
+  /* A block whose approval has ended can't be in the email, ticked or not. */
+  const ticked = blocks.filter((b) => !email.offBlocks.includes(b.id) && !approvalEnded(b.expires));
+  const ruleFor = (id: string) => blockRule(email.blockRules[id], id === ticked[0]?.id, fixed);
+  /* Mandatory blocks are fixed in the template and Optional ones follow them, on every platform. */
+  const included = [...ticked.filter((b) => ruleFor(b.id).mandatory), ...ticked.filter((b) => !ruleFor(b.id).mandatory)];
+  const optionalBlocks = included.filter((b) => !ruleFor(b.id).mandatory);
+  /* The first document goes with the email and the rest can be left out, like the blocks, until the marketer says otherwise. */
+  const pieceMandatory = (id: string) => fixed || !email.repEdit.piece || (email.pieceRules[id] ?? id === attachedPieces[0]?.id);
+  const optionalPieces = attachedPieces.filter((x) => !pieceMandatory(x.id));
+  /** Sets every block at once: all fixed, or all but the lead left to the sender. */
+  const rulesForAll = (choose: boolean): Record<string, EmailBlockRule> =>
+    Object.fromEntries(
+      blocks.map((b) => {
+        const mandatory = !choose || (ticked.length > 1 && b.id === ticked[0].id);
+        return [b.id, { mandatory, editable: mandatory && ruleFor(b.id).editable }];
+      })
+    );
+  /* Text only has no header image or banner, which leaves the letter layouts. */
+  const templates = emailTemplates(brandName, audience, condition, unbranded).filter((t) => !textOnly || t.header === "letter");
   /* Nothing chosen yet: SwishX's first layout. */
   const template = templates.find((t) => t.id === email.template) ?? templates[0];
-  const showNote = !isHQ && email.repEdit.note;
-  const links = approvedLinks(brandName, audience, condition);
+  const showNote = !fixed && email.repEdit.note;
+  const subjectChoice = !fixed && email.subjectMode === "choice";
+  const links = approvedLinks(brandName, unbranded ? "Consumer" : audience, condition);
   const ctas = email.ctas?.length
     ? email.ctas
     : [{ id: "cta-primary", label: email.ctaText.trim() || purpose.cta, url: email.ctaUrl, priority: "primary" as const, blockId: null }];
@@ -101,8 +139,8 @@ export function useEmailProject() {
     if (id === "greeting" || id === "footer") return "auto";
     if (id === "signoff") return isHQ ? "lock" : "auto";
     if (id === "note") return "type";
-    if (id === "blocks") return isHQ || !email.repEdit.blocks ? "lock" : "choose";
-    if (id === "piece") return isHQ || !email.repEdit.piece || attachedPieces.length < 2 ? "lock" : "choose";
+    if (id === "blocks") return optionalBlocks.length ? "choose" : "lock";
+    if (id === "piece") return optionalPieces.length ? "choose" : "lock";
     return "lock";
   };
 
@@ -126,16 +164,30 @@ export function useEmailProject() {
     brandName,
     brandId,
     condition,
-    wording: lead?.wording,
-    boxedWarning: brandAdFacts(brandId).boxedWarning,
+    wording: unbranded ? undefined : lead?.wording,
+    boxedWarning: !unbranded && brandAdFacts(brandId).boxedWarning,
     purpose,
     audience,
     professional,
     unbranded,
     sender,
     isHQ,
+    /** What the chosen sending platforms allow. */
+    platforms,
+    /** Sent exactly as approved: by head office, or because no chosen platform lets a sender change anything. */
+    fixed,
+    /** No images anywhere in the email. */
+    textOnly,
+    /** The sender picks from several approved subject lines. */
+    subjectChoice,
+    pieceMandatory,
+    optionalPieces,
     blocks,
     included,
+    /** What the sender can do with a block, and the blocks they can leave out. */
+    ruleFor,
+    optionalBlocks,
+    rulesForAll,
     /** Every library piece for this audience, linkable or not, for the picker. */
     library,
     pieces,

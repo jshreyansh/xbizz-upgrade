@@ -1,0 +1,6 @@
+﻿From document,From document name,Relationship,To document,To document name,Add it in
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Related PI,US-VEL-2601-0003,Velmora Prescribing Information,The From document's Relationships panel
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Related ISI,US-VEL-2601-0004,Velmora Important Safety Information,The From document's Relationships panel
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Related Pieces,US-VEL-2609-0030,Velmora Mechanism of Action Panel,The From document's Relationships panel
+US-VEL-2611-0042,Velmora Meeting Follow-Up Email Template,Related Email Fragments,US-VEL-2611-0044,Velmora Email Fragment: Secondary endpoint,The From document's Relationships panel
+US-VEL-2611-0044,Velmora Email Fragment: Secondary endpoint,Related ISI,US-VEL-2601-0004,Velmora Important Safety Information,The From document's Relationships panel

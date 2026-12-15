@@ -180,7 +180,7 @@ export function EmailModeScreen() {
     const def = EMAIL_PURPOSES[purpose];
     /* Formulary and value emails are for the P&T committee; the rest go to HCPs. */
     const audience = purpose === "formulary" || purpose === "value" ? "PT_Committee" : def.audience;
-    useEmailStore.getState().setAbout({ audience, sender: def.senders[0], purpose });
+    useEmailStore.getState().setAbout({ audience, sender: def.senders[0], purpose, therapy: null });
     setDossierModalOpen(true);
   };
 

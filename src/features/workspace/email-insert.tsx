@@ -36,8 +36,10 @@ export function useEmailLibrary(brandName: string, audience: EmailAudience) {
     from: "platform",
     title: item.name,
     src: `${item.source.kind} · ${item.source.name}`,
-    gradient: "",
-    visual: item.visual,
+    /* Shown as the file the download carries, not as the library's tile. */
+    gradient: item.art?.gradient ?? "",
+    label: item.art?.label,
+    fileUrl: item.url,
     alt: `${item.name}${item.note ? `, ${item.note}` : ""}.`,
     claims: [],
     newClaims: [],

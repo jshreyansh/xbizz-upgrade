@@ -3,7 +3,7 @@
 import { cn } from "@/lib/cn";
 import { EmailCanvas } from "@/features/workspace/email-canvas";
 import type { EmailProject } from "@/features/workspace/email-project";
-import { LINK_STATUS } from "@/features/workspace/email-options";
+import { LINK_STATUS, approvalEndsSoon } from "@/features/workspace/email-options";
 
 const TONE: Record<"ok" | "lock" | "warn" | "danger", string> = {
   ok: "bg-ok-bg text-ok",
@@ -36,7 +36,11 @@ export function emailPackage(p: EmailProject) {
         ? { item: m.title, type: m.kind === "link" ? "Approved link" : `${noun} from SwishX`, detail: m.kind === "link" ? (m.url ?? "") : "Already approved. Not reviewed again.", claims: m.claims.length, code: m.code, already: true, expires: undefined }
         : { item: m.title, type: m.kind === "link" ? "Linked destination" : `Uploaded ${noun.toLowerCase()}`, detail: m.kind === "link" ? (m.url ?? "") : m.newClaims.length ? `New claim to approve: ${m.newClaims.join(", ")}` : "New file", claims: m.claims.length + m.newClaims.length, code: "New", already: false, expires: undefined };
     }),
-    ...p.attachedPieces.map((pc) => ({ item: pc.title, type: "Linked document", detail: `${pc.approval} in the Content Library. Not reviewed again.`, claims: 0, code: "Library", already: true, expires: undefined })),
+    ...p.attachedPieces.map((pc) =>
+      pc.upload
+        ? { item: pc.title, type: "Uploaded document", detail: "New file", claims: 0, code: "New", already: false, expires: undefined }
+        : { item: pc.title, type: "Linked document", detail: `${pc.approval} in the Content Library. Not reviewed again.`, claims: 0, code: "Library", already: true, expires: undefined }
+    ),
     ...(p.cta.status === "review" ? [{ item: `"${p.ctaText}" button`, type: "Linked destination", detail: p.cta.dest, claims: 0, code: "New", already: false, expires: undefined }] : []),
     ...p.secondaryCtas.map((sc, idx) => ({
       item: `"${sc.label}" secondary button`,
@@ -96,7 +100,7 @@ export function EmailPublishPreview({ p, approved }: { p: EmailProject; approved
       {/* One column: the preview pane is narrow, and the package reads as what comes after the email. */}
       <div className="grid gap-5 p-5">
         <div className="flex justify-center">
-          <EmailCanvas project={p} view="inbox" />
+          <EmailCanvas project={p} view="desktop" />
         </div>
         <div className="min-w-0 space-y-3">
           <div>
@@ -128,7 +132,7 @@ export function EmailPublishPreview({ p, approved }: { p: EmailProject; approved
                       {r.already ? (
                         <Tag tone="ok">Approved</Tag>
                       ) : approved ? (
-                        <Tag tone={r.expires ? "warn" : "ok"}>Approved to {r.expires ?? "2 Nov 2027"}</Tag>
+                        <Tag tone={approvalEndsSoon(r.expires) ? "warn" : "ok"}>Approved to {r.expires ?? "2 Nov 2027"}</Tag>
                       ) : (
                         <Tag tone="lock">Draft</Tag>
                       )}

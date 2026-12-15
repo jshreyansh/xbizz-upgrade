@@ -9,7 +9,8 @@ import { Field } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/patterns/sheet";
 import { DataTable, type DataColumn } from "@/components/patterns/data-table";
-import { useIsTeamPlan, useSettingsStore } from "@/features/settings/settings-store";
+import { EmailPlatformPicker } from "@/features/settings/email-platform-picker";
+import { useEmailPlatforms, useIsTeamPlan, useSettingsStore } from "@/features/settings/settings-store";
 import { SettingsCard, SettingRow, Toggle, Segmented, ReadOnlyValue } from "@/features/settings/settings-parts";
 import { useCan } from "@/features/settings/view-as";
 import type { IntegrationLog, IntegrationStatus } from "@/features/settings/settings-types";
@@ -78,6 +79,20 @@ function IntegrationCard({
   );
 }
 
+/** Where approved emails are sent from, asked once here rather than in every email. */
+function EmailPlatformsCard({ canManage }: { canManage: boolean }) {
+  const none = useEmailPlatforms().length === 0;
+  return (
+    <SettingsCard
+      title="Email Sending Platforms"
+      description="Where your team sends approved emails from. Pick one or more: it decides what reps can change, and every email's Share window has a download for each."
+    >
+      {none && <Text size="label" weight="bold" className="mb-2 block text-warn">None chosen yet. Emails can be written, but not downloaded.</Text>}
+      <EmailPlatformPicker canManage={canManage} />
+    </SettingsCard>
+  );
+}
+
 export function SectionIntegrations() {
   const s = useSettingsStore();
   /* Integrations: View sees what's connected and its activity; Manage connects and configures. */
@@ -128,6 +143,8 @@ export function SectionIntegrations() {
           />
         </Stack>
       </SettingsCard>
+
+      <EmailPlatformsCard canManage={canManage} />
 
       {/* Veeva */}
       <Sheet
