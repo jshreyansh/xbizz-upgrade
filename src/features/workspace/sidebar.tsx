@@ -29,6 +29,7 @@ import { PERSONA } from "@/features/workspace/mock-personas";
 import { listAccounts, listWorkspaces, otherAccountsFor } from "@/features/settings/settings-store";
 import { CreateWorkspaceModal } from "@/features/settings/workspace-modals";
 import { LogoMark } from "@/components/ui/logo-mark";
+import { CreditsSummary } from "@/features/workspace/credits-summary";
 import { usePageSettled } from "@/lib/use-load-gates";
 import { canDecide, useWorkspaceReviewItems } from "@/features/review/review-store";
 import { useIsTeamPlan, useSettingsStore } from "@/features/settings/settings-store";
@@ -217,7 +218,7 @@ export function Sidebar() {
   const workspaces = listWorkspaces(settings);
   const accounts = listAccounts(settings);
   const switchAccount = settings.switchAccount;
-  const { workspaceName, creditBalance, switchWorkspace, joinWorkspaceAsAdmin } = settings;
+  const { workspaceName, switchWorkspace, joinWorkspaceAsAdmin } = settings;
   const isOrgAdmin = settings.orgAdminIds.includes(currentUserId);
   const initials = (me?.name ?? PERSONA.name).replace(/^Dr\.\s*/, "").split(" ").map((p) => p[0]).slice(0, 2).join("");
   const [createFlyoutOpen, setCreateFlyoutOpen] = useState(false);
@@ -558,18 +559,7 @@ export function Sidebar() {
         {/* ── Floating Bottom: Tokens & Profile ── */}
         <div className="relative border-t border-hair p-2 space-y-1.5">
           {/* Credits: for whoever spends them (creators) or buys them (Billing). */}
-          {!collapsed && (can("create") || can("billingView")) && (
-            <div className="flex items-center gap-2 rounded-control border border-tint-line bg-gradient-to-r from-tint to-white px-2.5 py-2">
-              <svg width={15} height={15} viewBox="0 0 24 24" fill="none" stroke="var(--brand)" strokeWidth={2.2}>
-                <circle cx={12} cy={12} r={9} />
-                <path d="M12 7v10M9 10h6" />
-              </svg>
-              <div className="min-w-0 flex-1">
-                <span className="block text-label font-extrabold text-ink leading-none tabular-nums">{creditBalance.toLocaleString()} credits</span>
-                <span className="block text-micro uppercase font-bold text-ink-3 mt-0.5 truncate">{workspaceName}</span>
-              </div>
-            </div>
-          )}
+          {!collapsed && (can("create") || can("billingView")) && <CreditsSummary />}
 
           {/* User Account / Workspace Pill */}
           <div className="relative">
@@ -625,7 +615,7 @@ export function Sidebar() {
                 {(() => {
                   const current = accounts.find((a) => a.current)!;
                   const others = otherAccountsFor(settings);
-                  const kind = (a: typeof current) => (a.type === "agency" ? "Agency Partner" : `Life Sciences · ${a.sector ?? "Pharma"}`);
+                  const kind = (a: typeof current) => (a.type === "agency" ? "Agency Partner" : a.personal ? "Personal Use" : `Life Sciences · ${a.sector ?? "Pharma"}`);
                   const shownWorkspaces = workspaces.filter((w) => !w.archived && (w.me || isOrgAdmin));
                   return (
                     <>
