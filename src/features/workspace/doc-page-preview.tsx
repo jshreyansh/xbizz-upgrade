@@ -84,7 +84,7 @@ export function DocPagePreview({
  * A row of page tabs reads well at three pages and breaks at thirty, and a
  * brief can run to a hundred.
  */
-function PageTurner({
+export function PageTurner({
   pages,
   activePage,
   onSelectPage,

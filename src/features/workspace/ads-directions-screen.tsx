@@ -194,7 +194,9 @@ export function AdsDirectionsScreen() {
   const [previewDossier, setPreviewDossier] = useState<BrandDossier | null>(null);
   const research = usePlanResearch();
   const hasSources = dossierInUse || uploadedDocs.length > 0;
-  const [stage, setStage] = useState<Stage>("input");
+  /* A clone's short prompt skips ahead: the campaign is rebuilt from the original's answers. */
+  /* Cleared once the campaign is built, not on mount: the screen mounts twice on the way in. */
+  const [stage, setStage] = useState<Stage>(() => (useWorkspaceStore.getState().cloneJump ? "building" : "input"));
 
   /* The key message and claims are drawn FROM the sources, so they wait for
      some and are shown being extracted whenever the sources change. */
@@ -245,7 +247,8 @@ export function AdsDirectionsScreen() {
   const adBanners = useWorkspaceStore((st) => st.adBanners);
   /* Placements set the cost, so none is picked until the person picks (or takes
      the suggested set, or a media plan). See credit-gate.tsx. */
-  const [placementsPicked, setPlacementsPicked] = useState(false);
+  /* A clone carries its original's placements, already picked. */
+  const [placementsPicked, setPlacementsPicked] = useState(() => useWorkspaceStore.getState().cloneJump);
   const chosenPlacements = placementsPicked ? adPlacements : [];
   const outputs = buildAdOutputs(chosenPlacements, adType, adFormats, adBanners);
   /* Every output is made: an ad comes out by turning its format off. */
@@ -494,6 +497,7 @@ export function AdsDirectionsScreen() {
   };
 
   const handleCampaignBuilt = () => {
+    useWorkspaceStore.getState().setCloneJump(false);
     setStage("campaign");
     addChatMessage({
       role: "swishx",

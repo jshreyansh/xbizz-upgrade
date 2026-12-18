@@ -1,5 +1,6 @@
 "use client";
 
+import { CloneButton, statusFromReview } from "@/features/workspace/clone-project";
 import { useMyName } from "@/features/settings/settings-store";
 import { ProjectMenu, ProjectTitle } from "@/features/workspace/project-title";
 import { useState, useMemo, useRef, useEffect } from "react";
@@ -7,7 +8,6 @@ import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   BarChart3,
-  Check,
   Download,
   Image as ImageIcon,
   Layers,
@@ -70,7 +70,6 @@ import {
   EditorToolbar,
   artOptions,
   blockOptions,
-  blockStyleCss,
   blockStyleOptions,
   chartExtras,
   pageOptions,
@@ -87,12 +86,26 @@ import { LogoMark } from "@/components/ui/logo-mark";
 import { WorkbenchLayout } from "@/components/patterns/workbench-layout";
 import { PreviewPublishModal } from "@/features/workspace/preview-publish-modal";
 import { DocPagePreview } from "@/features/workspace/doc-page-preview";
+import { ArtSlot } from "@/features/workspace/page-art-layers";
+import {
+  ART_LAST,
+  DEFAULT_BODY,
+  DEFAULT_PAGE_1,
+  DocCanvasPage,
+  MAX_PAGES,
+  PAGE_GEOMETRY,
+  docRunValue,
+  docTextElements,
+  evidencePage,
+  type BodyBlockId,
+  type InfographicPageData,
+  type PageArtLayer,
+} from "@/features/workspace/doc-canvas-page";
 import { useMlrReview } from "@/features/workspace/mlr-review";
 import { GenerationProgress, type GenerationStep } from "@/features/workspace/generation-progress";
 import { TemplateSwitchModal } from "@/features/workspace/template-switch-modal";
 import { ReviewStatusBanner, useAssetReview } from "@/features/review/asset-review";
 import type { TemplateArchetype } from "@/features/workspace/template-archetypes";
-import { ArtSlot, PageBackgroundArt } from "@/features/workspace/page-art-layers";
 import { CurrentTag, RequestModal } from "@/components/patterns/request-modal";
 import { ImageCropModal } from "@/features/workspace/image-crop-modal";
 import {
@@ -108,10 +121,8 @@ import {
   FreeTextItem,
   beginDrag,
   kindForOption,
-  offsetStyle,
   type FreeItem,
   type FreeItemKind,
-  type Offset,
 } from "@/features/workspace/canvas-free-items";
 
 import { Portal } from "@/components/ui/portal";
@@ -161,59 +172,8 @@ function proofRenderSteps(pageCount: number, artCount: number): GenerationStep[]
 
 export type CreativeStudioMode = "opening" | "editor" | "generating" | "review";
 
-/**
- * One piece of art on a page.
- *
- * The box and the z-order are declared before the art exists, which is what
- * makes the two-pass generation safe: the layout pass settles where everything
- * sits, and the art pass only changes what is inside a box that has already
- * been placed. An arriving render cannot reflow the page.
- */
-interface PageArtLayer {
-  id: string;
-  label: string;
-  kind: "image" | "graph" | "background";
-  /** Which block reserves room for it — see page-art-layers. */
-  slot: "header" | "heroStat" | "moa" | "chart" | "page";
-  z: number;
-  /** Milliseconds from the start of generation when this art lands. */
-  readyAt: number;
-  /** Read aloud by screen readers and kept in the export. */
-  alt?: string;
-  /** An uploaded image, cropped to the slot, in place of the generated art. */
-  imageUrl?: string;
-}
-
-/**
- * The page's real dimensions, per shape.
- *
- * A page was being drawn at one width with `aspect-video` bolted on, so a
- * landscape page was a short letterbox with a tall column of blocks inside it
- * and `overflow-hidden` quietly eating the bottom half. The shape has to
- * decide the size AND the composition: a landscape page puts its body in two
- * columns because that is the only way a wide short box holds this much.
- */
-const PAGE_GEOMETRY: Record<string, { width: number; height: number; columns: 1 | 2; label: string }> = {
-  "16:9": { width: 1040, height: 585, columns: 2, label: "16:9 Landscape" },
-  "9:16": { width: 520, height: 924, columns: 1, label: "9:16 Portrait" },
-  "1:1": { width: 780, height: 780, columns: 1, label: "1:1 Square" },
-  "3:4": { width: 720, height: 960, columns: 1, label: "3:4 Tablet" },
-  A4: { width: 700, height: 990, columns: 1, label: "A4 Print" },
-};
-
-/* Layout first, across every page; then the art, one piece at a time. The
-   same shape as the video flow's two passes, and the same reason — you can
-   keep working on a composed page while the expensive part arrives. */
+/* Layout first, across every page; then the art. See doc-canvas-page for the art timings. */
 const LAYOUT_BY = 10_000;
-const ART_FIRST = 20_000;
-const ART_LAST = 50_000;
-
-/** Art lands spread evenly between the first and last slot. */
-function artSchedule(count: number): number[] {
-  if (count <= 1) return [ART_FIRST];
-  const step = (ART_LAST - ART_FIRST) / (count - 1);
-  return Array.from({ length: count }, (_, i) => Math.round(ART_FIRST + i * step));
-}
 
 /** Each card's own colour in the template, for the Fill swatch. */
 const TEMPLATE_FILLS: Record<string, string> = {
@@ -238,157 +198,6 @@ const INSERT_MENU_LABEL: Record<InsertMenuId, string> = {
 /** The hidden file input behind the toolbar's Replace. */
 const ART_UPLOAD_ID = "studio-art-upload";
 
-/** The blocks between the header and the safety band, which can be reordered or removed. */
-type BodyBlockId = "heroStat" | "moa" | "chart";
-const DEFAULT_BODY: BodyBlockId[] = ["heroStat", "moa", "chart"];
-
-interface InfographicPageData {
-  id: number;
-  name: string;
-  subtitle: string;
-  /** Art layers, back to front. */
-  art: PageArtLayer[];
-  /** The body blocks in reading order; a deleted one is left out. */
-  bodyOrder?: BodyBlockId[];
-  /** Text added from Insert › Text, placed anywhere on the page. */
-  freeItems?: FreeItem[];
-  /** Where blocks, art and runs have been dragged to, from their place in the layout. */
-  offsets?: Record<string, Offset>;
-  /** Each block's own fill, border, corners and shadow, over the template's. */
-  blockStyles?: Record<string, BlockStyle>;
-  /** The page's own background, and whether its generated background art shows. */
-  pageStyle?: { fill: string | null; art: boolean };
-  header: {
-    title: string;
-    subtitle: string;
-    badge: string;
-    approvalTag: string;
-  };
-  heroStat: {
-    category: string;
-    metric: string;
-    comparison: string;
-    detail: string;
-    citation: string;
-  };
-  moa: {
-    title: string;
-    detail: string;
-    steps: [string, string, string];
-  };
-  chart: {
-    title: string;
-    cohort: string;
-    arm1Label: string;
-    arm1Val: number;
-    arm2Label: string;
-    arm2Val: number;
-  };
-  isi: {
-    title: string;
-    content: string;
-    citation: string;
-  };
-}
-
-const PAGE_1_ART: PageArtLayer[] = [
-  { id: "p1-bg", label: "Dermal tissue wash", kind: "background", slot: "page", z: 0, readyAt: 0 },
-  { id: "p1-moa", label: "Cellular cascade render", kind: "image", slot: "moa", z: 2, readyAt: 0 },
-  { id: "p1-chart", label: "EMBRACE-3 response curve", kind: "graph", slot: "chart", z: 2, readyAt: 0 },
-  { id: "p1-pack", label: "200mg pack shot", kind: "image", slot: "header", z: 3, readyAt: 0 },
-];
-
-const DEFAULT_PAGE_1: InfographicPageData = {
-  id: 1,
-  name: "Page 1: Front Summary",
-  art: PAGE_1_ART.map((layer, i) => ({ ...layer, readyAt: artSchedule(PAGE_1_ART.length)[i] })),
-  subtitle: "Executive Readout & MoA",
-  header: {
-    title: "VELMORA™ (tirzelamide) · 200mg",
-    subtitle: "First-in-Class Dual Mechanism Kinase Inhibitor for Moderate-to-Severe Plaque Psoriasis",
-    badge: "HCP Clinical Brief",
-    approvalTag: "FDA Approved · 2026",
-  },
-  heroStat: {
-    category: "Primary Efficacy Endpoint · Week 16",
-    metric: "52% PASI 90",
-    comparison: "vs 18% Placebo (p < 0.001)",
-    detail: "Over half of patients achieved clear or almost clear skin by Week 16 vs 18% in placebo cohort.",
-    citation: "Verified §2.4 · EMBRACE-3",
-  },
-  moa: {
-    title: "Dual-Action Cellular Mechanism",
-    detail: "Selectively inhibits kinase phosphorylation cascades, suppressing inflammatory cytokines while preserving peripheral microvascular perfusion.",
-    steps: ["1. Receptor Binding", "2. Kinase Blockade", "3. Plaque Reduction"],
-  },
-  chart: {
-    title: "Pivotal EMBRACE-3 Trial Results",
-    cohort: "N=613 Patients",
-    arm1Label: "Velmora 200mg",
-    arm1Val: 52,
-    arm2Label: "Placebo Control",
-    arm2Val: 18,
-  },
-  isi: {
-    title: "Important Safety Information (ISI)",
-    content: "Contraindicated in patients with severe hepatic impairment. Most common adverse events include mild nausea (6.2%) and headache (5.1%). Please review full Prescribing Information before administration.",
-    citation: "FDA Prescribing Information §5.2",
-  },
-};
-
-const PAGE_2_ART: PageArtLayer[] = [
-  { id: "p2-bg", label: "Clinical gradient field", kind: "background", slot: "page", z: 0, readyAt: 0 },
-  { id: "p2-durability", label: "52-week durability curve", kind: "graph", slot: "chart", z: 2, readyAt: 0 },
-  { id: "p2-renal", label: "Renal clearance schematic", kind: "image", slot: "moa", z: 2, readyAt: 0 },
-];
-
-const DEFAULT_PAGE_2: InfographicPageData = {
-  id: 2,
-  name: "Page 2: Evidence and Tolerability",
-  art: PAGE_2_ART.map((layer, i) => ({ ...layer, readyAt: artSchedule(PAGE_2_ART.length)[i] })),
-  subtitle: "52-Week Durability & Renal Boundary",
-  header: {
-    title: "VELMORA™ · Clinical Evidence & Safety",
-    subtitle: "Long-Term Extension Cohorts, Organ Safety & Prescribing Thresholds",
-    badge: "Clinical Evidence Spread",
-    approvalTag: "FDA Label §2.1 & §5.2",
-  },
-  heroStat: {
-    category: "52-Week Open-Label Extension",
-    metric: "84.6% Durability",
-    comparison: "Maintained Clear Skin (Week 52)",
-    detail: "High rate of sustained cutaneous response through 1-year follow-up without microvascular toxicity.",
-    citation: "EMBRACE-3 Long-Term Study §4.2",
-  },
-  moa: {
-    title: "Renal Safety & Dosing Threshold",
-    detail: "Clearance profile validated across mild-to-moderate renal impairment cohorts without dosage adjustment above eGFR 25.",
-    steps: ["1. eGFR ≥25 Standard", "2. Once-Daily 200mg", "3. Hepatic Caution §5.2"],
-  },
-  chart: {
-    title: "52-Week Maintained PASI 90 Response",
-    cohort: "N=492 Responders",
-    arm1Label: "Week 52 Extension",
-    arm1Val: 85,
-    arm2Label: "Discontinuation Arm",
-    arm2Val: 24,
-  },
-  isi: {
-    title: "Important Safety Information & Precautions",
-    content: "Initiation is not recommended in patients with eGFR < 25 mL/min/1.73m². Co-administration with strong CYP3A4 inhibitors should be monitored. Consult the full Prescribing Information.",
-    citation: "Package Insert §2.1 & §5.2",
-  },
-};
-
-/** The most pages a document can be planned at — the plan screen's ceiling too. */
-const MAX_PAGES = 12;
-
-/** Page n, after the first: the evidence layout, numbered and named for its place. */
-function evidencePage(n: number): InfographicPageData {
-  return n === 2
-    ? DEFAULT_PAGE_2
-    : { ...DEFAULT_PAGE_2, id: n, name: `Page ${n}: Clinical Evidence and Tolerability` };
-}
 
 export function InfographicStudioScreen() {
   const myName = useMyName();
@@ -515,16 +324,8 @@ export function InfographicStudioScreen() {
      so scaling the composition cannot feed back into what is being measured.
      Width stays at 100%, so a scaled composition sits inset from the page
      edges rather than off-centre — which reads as a margin, not a fault. */
-  const compositionRef = useRef<HTMLDivElement | null>(null);
+  /* Measured by DocCanvasPage, which owns the composition node. */
   const [compositionHeight, setCompositionHeight] = useState(0);
-
-  useEffect(() => {
-    const node = compositionRef.current;
-    if (!node) return;
-    const observer = new ResizeObserver(() => setCompositionHeight(node.scrollHeight));
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
   const [selectedBlockId, setSelectedBlockId] = useState<"header" | "heroStat" | "moa" | "chart" | "isi">("heroStat");
   /* Whether the block itself is selected, rather than a run or art inside it.
      With none of the three, nothing is selected and the toolbar offers
@@ -681,7 +482,8 @@ export function InfographicStudioScreen() {
      element), so a note about the hero metric is a note about the hero metric
      and the list can say where it lives. */
   /* The trail, from what this project has actually settled. */
-  const [comments, setComments] = useState<AssetComment[]>([
+  /* A clone starts with no comments: they stay with the original. */
+  const [comments, setComments] = useState<AssetComment[]>(useWorkspaceStore.getState().clonedFrom ? [] : [
     {
       id: "c-1",
       ...pageAnchor(1),
@@ -811,33 +613,7 @@ export function InfographicStudioScreen() {
   /* Every text run on the page, with the size the template gives it so the
      stepper starts from the truth rather than from a round number. Citations
      come from the page data, not a literal, so the claim badge is real. */
-  const textElements: Record<string, CanvasTextElement> = useMemo(
-    () => ({
-      "header.badge": { id: "header.badge", blockId: "header", label: "Eyebrow", baseSize: 9, baseWeight: 800 },
-      "header.approvalTag": { id: "header.approvalTag", blockId: "header", label: "Reference", baseSize: 10, baseWeight: 400, citation: currentPage.header.approvalTag },
-      "header.title": { id: "header.title", blockId: "header", label: "Headline", baseSize: 24, baseWeight: 850 },
-      "header.subtitle": { id: "header.subtitle", blockId: "header", label: "Subhead", baseSize: 12, baseWeight: 500, multiline: true },
-      "heroStat.category": { id: "heroStat.category", blockId: "heroStat", label: "Stat label", baseSize: 10, baseWeight: 800 },
-      "heroStat.metric": { id: "heroStat.metric", blockId: "heroStat", label: "Hero metric", baseSize: 30, baseWeight: 900, citation: currentPage.heroStat.citation },
-      "heroStat.comparison": { id: "heroStat.comparison", blockId: "heroStat", label: "Comparator", baseSize: 13, baseWeight: 700, citation: currentPage.heroStat.citation },
-      "heroStat.detail": { id: "heroStat.detail", blockId: "heroStat", label: "Supporting copy", baseSize: 12, baseWeight: 500, multiline: true },
-      "moa.title": { id: "moa.title", blockId: "moa", label: "Section title", baseSize: 13, baseWeight: 850 },
-      "moa.detail": { id: "moa.detail", blockId: "moa", label: "Section copy", baseSize: 12, baseWeight: 500, multiline: true },
-      "isi.title": { id: "isi.title", blockId: "isi", label: "Safety heading", baseSize: 11, baseWeight: 800 },
-      "isi.content": { id: "isi.content", blockId: "isi", label: "Safety copy", baseSize: 10, baseWeight: 400, multiline: true, citation: currentPage.isi.citation },
-      /* Added text formats like any other run; it has no claim behind it. */
-      ...Object.fromEntries(
-        (currentPage.freeItems ?? []).map((item) => {
-          const preset = FREE_ITEM_PRESETS[item.kind];
-          return [
-            `free.${item.id}`,
-            { id: `free.${item.id}`, blockId: "free", label: preset.label, baseSize: preset.size, baseWeight: preset.weight, multiline: true },
-          ];
-        })
-      ),
-    }),
-    [currentPage]
-  );
+  const textElements: Record<string, CanvasTextElement> = useMemo(() => docTextElements(currentPage), [currentPage]);
 
   const selectedElement = selectedElementId ? textElements[selectedElementId] ?? null : null;
 
@@ -894,10 +670,6 @@ export function InfographicStudioScreen() {
   };
 
   /* ── A block's look, and the page's ─────────────────────────────────── */
-  const blockCss = (id: string): React.CSSProperties => ({
-    ...blockStyleCss(currentPage.blockStyles?.[id]),
-    ...offsetStyle(currentPage.offsets?.[`block:${id}`]),
-  });
   const patchBlockStyle = (id: string, patch: Partial<BlockStyle>) => {
     record();
     updateCurrentPage((prev) => ({
@@ -1054,12 +826,7 @@ export function InfographicStudioScreen() {
   /* One text run on the page. The value is read from the page by the run's own
      id rather than passed in, so a run cannot be wired to the wrong field —
      the id is the single place the binding is stated. */
-  const runValue = (id: string): string => {
-    if (id.startsWith("free.")) return currentPage.freeItems?.find((f) => `free.${f.id}` === id)?.text ?? "";
-    const [blockId, field] = id.split(".");
-    const block = (currentPage as unknown as Record<string, Record<string, unknown>>)[blockId] ?? {};
-    return String(block[field] ?? "");
-  };
+  const runValue = (id: string): string => docRunValue(currentPage, id);
 
   const run = (id: string, className: string, as: "span" | "h1" | "p" | "div" = "span") => (
     <EditableCanvasText
@@ -1716,7 +1483,7 @@ export function InfographicStudioScreen() {
           {/* Right Actions: Generate/Publish in Editor OR Export/Share in Review */}
           <div className="flex items-center gap-2">
             {/* Rename and sharing belong to the flow, not the published preview. */}
-            {studioMode !== "review" && <ProjectMenu kind="document" fallback={`${brandName} HCP Infographic`} />}
+            {studioMode !== "review" && <ProjectMenu kind="document" fallback={`${brandName} HCP Infographic`} cloneable />}
             {/* The version, beside the action that makes the next one. */}
             {studioMode !== "editor" && studioMode !== "review" && <VersionChip versions={assetVersions} variant="button" />}
             {studioMode === "editor" && (
@@ -1764,6 +1531,7 @@ export function InfographicStudioScreen() {
                 Edit
               </Button>
             )}
+            {studioMode === "review" && assetReview.canEdit && <CloneButton status={statusFromReview(assetReview.item?.status)} />}
             {/* Without Create there's nothing to share from here: hidden, not greyed out. */}
             {studioMode === "review" && assetReview.canEdit && (
               <Button
@@ -2009,326 +1777,66 @@ export function InfographicStudioScreen() {
                 inside it. A transform does not change the layout box, so
                 without this the mat reserved the page's full unscaled width
                 and scrolled sideways past the edge of the screen. */}
-            <div
-              style={{
-                width: pageGeometry.width * pageScale,
-                height: pageGeometry.height * pageScale,
-              }}
-              className="relative shrink-0"
-            >
-              <div
-                ref={pageCanvasRef}
-                onClick={(e) => {
-                  /* Empty page, not a block, run, art or added text inside it. */
-                  if (studioMode !== "editor") return;
-                  const target = e.target as HTMLElement;
-                  if (target.closest("[data-block], [data-free-item], [data-canvas-text], [role='button']")) return;
-                  selectPage();
-                }}
-                style={{
-                  width: pageGeometry.width,
-                  height: pageGeometry.height,
-                  ...(pageStyle.fill ? { backgroundColor: pageStyle.fill } : {}),
-                  transform: `scale(${pageScale})`,
-                  transformOrigin: "top left",
-                }}
-                className={cn(
-                  "absolute left-0 top-0 flex select-none flex-col overflow-hidden rounded-card border border-hair-2 bg-card text-left shadow-2xl transition-transform duration-150",
-                  pageFocused && studioMode === "editor" && "ring-3 ring-brand ring-offset-4 ring-offset-transparent"
-                )}
-              >
-                {/* The one true overlay: it sits behind everything rather than
-                    taking space from anything. */}
-                {pageStyle.art && <PageBackgroundArt layer={artFor("page")} elapsed={genElapsed} />}
-
-                <div
-                  ref={compositionRef}
-                  style={{
-                    transform: compositionFit < 1 ? `scale(${compositionFit})` : undefined,
-                    transformOrigin: "top center",
-                  }}
-                  className="relative z-[1] flex min-h-0 flex-1 flex-col"
-                >
-
-                {/* 1. Header Band */}
-                <div
-                  onClick={() => studioMode === "editor" && handleSelectBlock("header")}
-                    data-block={"header"}
-                    style={blockCss("header")}
-                    onPointerDown={startMove("block:header", () => handleSelectBlock("header"))}
-                  className={cn(
-                    "relative z-[1] p-6 pb-5 bg-gradient-to-r from-[#0c1524] via-[#14233c] to-[#1e3458] text-white transition group",
-                    studioMode === "editor" && "cursor-pointer",
-                    selectedBlockId === "header" && blockFocused && studioMode === "editor"
-                      ? "ring-3 ring-inset ring-brand shadow-inner"
-                      : "hover:brightness-105"
-                  )}
-                >
-                  {!blockLanded("header") && (
-                    <span aria-hidden className="shimmer absolute inset-0 z-[2] rounded-[inherit] bg-[#0e1a16]/[0.06]" />
-                  )}
-                  <div className="flex items-start gap-4">
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-2 flex items-center justify-between gap-2">
-                        {run("header.badge", "rounded-chip bg-white/15 px-2.5 py-0.5 text-micro font-extrabold uppercase tracking-wider text-white border border-white/20")}
-                        {run("header.approvalTag", "text-caption font-mono text-white/70")}
-                      </div>
-                      {run("header.title", "text-display-lg font-[850] text-white tracking-tight leading-tight", "h1")}
-                      {run("header.subtitle", "text-body text-white/80 font-medium mt-1 block", "p")}
-                    </div>
-
-                    {/* Reserved before the render exists, which is why the
-                        headline never has to move when it arrives. */}
-                    {artFor("header") && (
-                      <ArtSlot
-                        layer={artFor("header")!}
-                        style={offsetStyle(offsetOf(`art:${artFor("header")!.id}`))}
-                        onPointerDown={startMove(`art:${artFor("header")!.id}`, () => {
-                          setSelectedArtId(artFor("header")!.id);
-                          clearElementSelection();
-                          setBlockFocused(false);
-                        })}
-                        elapsed={genElapsed}
-                        selected={selectedArtId === artFor("header")!.id}
-                        onSelect={(id) => { setSelectedArtId(id); clearElementSelection(); setPageFocused(false); }}
-                        interactive={studioMode === "editor"}
-                        className="h-[74px] w-[108px] shrink-0"
-                      />
-                    )}
-                  </div>
-                </div>
-
-                {/* Infographic Body Blocks */}
-                <div
-                  className={cn(
-                    "relative z-[1] min-h-0 flex-1 gap-3 p-5",
-                    pageGeometry.columns === 2
-                      ? "grid grid-cols-2 content-start"
-                      : "flex flex-col"
-                  )}
-                >
-                  {/* 2–4. The body blocks, in the page's order: the stat hero,
-                      the mechanism and the chart can be moved or removed. */}
-                  {bodyOrder.map((bodyId) =>
-                    bodyId === "heroStat" ? (
-                  <div key="heroStat"
-                    onClick={() => studioMode === "editor" && handleSelectBlock("heroStat")}
-                    data-block={"heroStat"}
-                    style={blockCss("heroStat")}
-                    onPointerDown={startMove("block:heroStat", () => handleSelectBlock("heroStat"))}
-                    className={cn(
-                      "p-4 rounded-panel bg-[#fff7f4] border border-tint-line shadow-2xs transition relative group",
-                      studioMode === "editor" && "cursor-pointer",
-                      selectedBlockId === "heroStat" && blockFocused && studioMode === "editor"
-                        ? "ring-2 ring-brand/15 shadow-sm bg-card"
-                        : "hover:border-brand"
-                    )}
-                  >
-                  {/* The layout pass is what settles this block's place. Until
-                      it lands the frame is already correct underneath — the
-                      sheet only covers copy that has not arrived. */}
-                  {!blockLanded("heroStat") && (
-                    <span aria-hidden className="shimmer absolute inset-0 z-[2] rounded-[inherit] bg-[#0e1a16]/[0.06]" />
-                  )}
-                    <div className="flex items-center justify-between mb-1">
-                      {run("heroStat.category", "text-caption font-extrabold uppercase tracking-wider text-brand-deep")}
-                      <span className="inline-flex items-center gap-1 rounded-glyph bg-ok-bg text-ok px-1.5 py-0.2 text-micro font-bold">
-                        <Check className="size-2.5 stroke-[3]" />
-                        {currentPage.heroStat.citation}
-                      </span>
-                    </div>
-                    <div className="flex items-baseline gap-2.5">
-                      {run("heroStat.metric", "text-hero font-[900] leading-tight tracking-tight text-brand", "div")}
-                      {run("heroStat.comparison", "text-body-lg font-bold text-ink-2")}
-                    </div>
-                    {run("heroStat.detail", "text-body text-ink-2 font-medium mt-0.5 leading-relaxed block", "p")}
-                  </div>
-                    ) : bodyId === "moa" ? (
-                  <div key="moa"
-                    onClick={() => studioMode === "editor" && handleSelectBlock("moa")}
-                    data-block={"moa"}
-                    style={blockCss("moa")}
-                    onPointerDown={startMove("block:moa", () => handleSelectBlock("moa"))}
-                    className={cn(
-                      "p-4 rounded-panel bg-subtle border border-hair shadow-2xs transition relative group",
-                      studioMode === "editor" && "cursor-pointer",
-                      selectedBlockId === "moa" && blockFocused && studioMode === "editor"
-                        ? "ring-2 ring-brand/15 shadow-sm bg-card"
-                        : "hover:border-hair-3"
-                    )}
-                  >
-                  {/* The layout pass is what settles this block's place. Until
-                      it lands the frame is already correct underneath — the
-                      sheet only covers copy that has not arrived. */}
-                  {!blockLanded("moa") && (
-                    <span aria-hidden className="shimmer absolute inset-0 z-[2] rounded-[inherit] bg-[#0e1a16]/[0.06]" />
-                  )}
-                    {run("moa.title", "text-caption font-extrabold uppercase tracking-wider text-ink-3 block mb-1")}
-                    {run("moa.detail", "text-body text-ink-2 leading-relaxed mb-2.5 block", "p")}
-
-                    {artFor("moa") && (
-                      <ArtSlot
-                        layer={artFor("moa")!}
-                        style={offsetStyle(offsetOf(`art:${artFor("moa")!.id}`))}
-                        onPointerDown={startMove(`art:${artFor("moa")!.id}`, () => {
-                          setSelectedArtId(artFor("moa")!.id);
-                          clearElementSelection();
-                          setBlockFocused(false);
-                        })}
-                        elapsed={genElapsed}
-                        selected={selectedArtId === artFor("moa")!.id}
-                        onSelect={(id) => { setSelectedArtId(id); clearElementSelection(); setPageFocused(false); }}
-                        interactive={studioMode === "editor"}
-                        className="mb-2.5 h-[96px] w-full"
-                      />
-                    )}
-
-                    <div className="grid grid-cols-3 gap-2">
-                      {currentPage.moa.steps.map((step, idx) => (
-                        <div
-                          key={idx}
-                          className="rounded-control border border-hair bg-card p-1.5 text-center shadow-2xs"
-                        >
-                          <span className="block text-label font-extrabold leading-tight text-ink">{step}</span>
-                          <span className="block text-micro text-ink-3">Cellular Target</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                    ) : (
-                  <div key="chart"
-                    onClick={() => studioMode === "editor" && handleSelectBlock("chart")}
-                    data-block={"chart"}
-                    style={blockCss("chart")}
-                    onPointerDown={startMove("block:chart", () => handleSelectBlock("chart"))}
-                    className={cn(
-                      "p-4 rounded-panel bg-card border border-hair shadow-2xs transition relative group",
-                      studioMode === "editor" && "cursor-pointer",
-                      selectedBlockId === "chart" && blockFocused && studioMode === "editor"
-                        ? "ring-2 ring-brand/15 shadow-sm"
-                        : "hover:border-hair-3"
-                    )}
-                  >
-                  {/* The layout pass is what settles this block's place. Until
-                      it lands the frame is already correct underneath — the
-                      sheet only covers copy that has not arrived. */}
-                  {!blockLanded("chart") && (
-                    <span aria-hidden className="shimmer absolute inset-0 z-[2] rounded-[inherit] bg-[#0e1a16]/[0.06]" />
-                  )}
-                    <div className="mb-2.5 flex items-center justify-between gap-2">
-                      <span className="truncate text-body font-bold text-ink">{currentPage.chart.title}</span>
-                      <span className="shrink-0 text-caption font-mono text-ink-3">
-                        {currentPage.chart.cohort}
-                      </span>
-                    </div>
-
-                    {/* The rendered figure sits above the bars rather than
-                        replacing them: the bars are the numbers, the render is
-                        the picture, and a reviewer wants both. */}
-                    {artFor("chart") && (
-                      <ArtSlot
-                        layer={artFor("chart")!}
-                        style={offsetStyle(offsetOf(`art:${artFor("chart")!.id}`))}
-                        onPointerDown={startMove(`art:${artFor("chart")!.id}`, () => {
-                          setSelectedArtId(artFor("chart")!.id);
-                          clearElementSelection();
-                          setBlockFocused(false);
-                        })}
-                        elapsed={genElapsed}
-                        selected={selectedArtId === artFor("chart")!.id}
-                        onSelect={(id) => { setSelectedArtId(id); clearElementSelection(); setPageFocused(false); }}
-                        interactive={studioMode === "editor"}
-                        className="mb-2.5 h-[96px] w-full"
-                      />
-                    )}
-
-                    <div className="space-y-2">
-                      <div>
-                        <div className="flex justify-between text-label font-bold mb-1">
-                          <span>{currentPage.chart.arm1Label}</span>
-                          <span className="text-brand">{currentPage.chart.arm1Val}%</span>
-                        </div>
-                        <div className="h-2.5 w-full bg-black/5 rounded-full overflow-hidden">
-                          <div
-                            style={{ width: `${currentPage.chart.arm1Val}%` }}
-                            className="h-full bg-brand rounded-full transition-all duration-300"
-                          />
-                        </div>
-                      </div>
-
-                      <div>
-                        <div className="flex justify-between text-label font-semibold text-ink-3 mb-1">
-                          <span>{currentPage.chart.arm2Label}</span>
-                          <span>{currentPage.chart.arm2Val}%</span>
-                        </div>
-                        <div className="h-2.5 w-full bg-black/5 rounded-full overflow-hidden">
-                          <div
-                            style={{ width: `${currentPage.chart.arm2Val}%` }}
-                            className="h-full bg-black/25 rounded-full transition-all duration-300"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                    )
-                  )}
-
-                  {/* 5. ISI / Fair Balance Footnote */}
-                  <div
-                    onClick={() => studioMode === "editor" && handleSelectBlock("isi")}
-                    data-block={"isi"}
-                    style={blockCss("isi")}
-                    onPointerDown={startMove("block:isi", () => handleSelectBlock("isi"))}
-                    className={cn(
-                      "p-3.5 rounded-panel bg-[#fafafa] border border-hair mt-auto transition relative group",
-                      studioMode === "editor" && "cursor-pointer",
-                      selectedBlockId === "isi" && blockFocused && studioMode === "editor"
-                        ? "ring-2 ring-brand/15 shadow-sm bg-card"
-                        : "hover:border-hair-3"
-                    )}
-                  >
-                  {/* The layout pass is what settles this block's place. Until
-                      it lands the frame is already correct underneath — the
-                      sheet only covers copy that has not arrived. */}
-                  {!blockLanded("isi") && (
-                    <span aria-hidden className="shimmer absolute inset-0 z-[2] rounded-[inherit] bg-[#0e1a16]/[0.06]" />
-                  )}
-                    <div className="mb-1 flex items-baseline text-micro font-bold text-ink-3">
-                      {run("isi.title", "text-micro font-bold text-ink-3")}
-                      <span>:</span>
-                    </div>
-                    {run("isi.content", "text-caption text-ink-3 leading-normal block", "p")}
-                  </div>
-                </div>
-                </div>
-
-                {/* Added text, over the layout, wherever it was put. */}
-                {(currentPage.freeItems ?? []).map((item) => (
+            <DocCanvasPage
+              page={currentPage}
+              geometry={pageGeometry}
+              scale={pageScale}
+              canvasRef={pageCanvasRef}
+              onCompositionHeight={setCompositionHeight}
+              editor={{
+                editing: studioMode === "editor",
+                run,
+                startMove,
+                selectBlock: handleSelectBlock,
+                selectedBlockId,
+                blockFocused,
+                pageFocused,
+                blockLanded,
+                genElapsed,
+                selectedArtId,
+                pickArt: (id) => {
+                  setSelectedArtId(id);
+                  clearElementSelection();
+                  setBlockFocused(false);
+                },
+                selectArt: (id) => {
+                  setSelectedArtId(id);
+                  clearElementSelection();
+                  setPageFocused(false);
+                },
+                onPageClick: (e) => {
+                    /* Empty page, not a block, run, art or added text inside it. */
+                    if (studioMode !== "editor") return;
+                    const target = e.target as HTMLElement;
+                    if (target.closest("[data-block], [data-free-item], [data-canvas-text], [role='button']")) return;
+                    selectPage();
+                  },
+                renderFreeItem: (item) => (
                   <FreeTextItem
-                    key={item.id}
-                    item={item}
-                    style={elementStyles[`free.${item.id}`]}
-                    selected={selectedElementId === `free.${item.id}`}
-                    editing={editingFreeId === item.id}
-                    locked={studioMode !== "editor"}
-                    scale={pageScale}
-                    onSelect={() => selectFree(item.id)}
-                    onEdit={() => {
-                      selectFree(item.id);
-                      setEditingFreeId(item.id);
-                    }}
-                    onCommit={(text) => commitFreeText(item.id, text)}
-                    onMoveStart={record}
-                    onMoveEnd={(to) =>
-                      updateCurrentPage((prev) => ({
-                        ...prev,
-                        freeItems: prev.freeItems?.map((f) => (f.id === item.id ? { ...f, ...to } : f)),
-                      }))
-                    }
-                  />
-                ))}
-              </div>
-            </div>
+                      key={item.id}
+                      item={item}
+                      style={elementStyles[`free.${item.id}`]}
+                      selected={selectedElementId === `free.${item.id}`}
+                      editing={editingFreeId === item.id}
+                      locked={studioMode !== "editor"}
+                      scale={pageScale}
+                      onSelect={() => selectFree(item.id)}
+                      onEdit={() => {
+                        selectFree(item.id);
+                        setEditingFreeId(item.id);
+                      }}
+                      onCommit={(text) => commitFreeText(item.id, text)}
+                      onMoveStart={record}
+                      onMoveEnd={(to) =>
+                        updateCurrentPage((prev) => ({
+                          ...prev,
+                          freeItems: prev.freeItems?.map((f) => (f.id === item.id ? { ...f, ...to } : f)),
+                        }))
+                      }
+                    />
+                ),
+              }}
+            />
           </main>
 
           {/* Zoom, in the canvas's own corner: it changes how you look at the

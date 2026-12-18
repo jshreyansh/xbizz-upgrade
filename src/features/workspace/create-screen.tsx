@@ -1,5 +1,6 @@
 "use client";
 
+import { CLONE_LONG_PROMPT, ClonedFromChip, cloneJumpStep } from "@/features/workspace/clone-project";
 import { useMyName } from "@/features/settings/settings-store";
 import { ProjectMenu, ProjectTitle } from "@/features/workspace/project-title";
 import {
@@ -238,6 +239,7 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
   const setCreationMode = useWorkspaceStore((s) => s.setCreationMode);
   const sourceType = useWorkspaceStore((s) => s.sourceType);
   const sourcePayload = useWorkspaceStore((s) => s.sourcePayload);
+  const clonedFrom = useWorkspaceStore((s) => s.clonedFrom);
   const setSourcePayload = useWorkspaceStore((s) => s.setSourcePayload);
   const setVideoSubStage = useWorkspaceStore((s) => s.setVideoSubStage);
 
@@ -318,11 +320,73 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
   const setEmailAttached = useEmailStore((s) => s.setAttached);
   const allLibraryPieces = useMemo(() => (emailTherapy ? [] : libraryPieces(currentBrandName, emailAudience)), [currentBrandName, emailAudience, emailTherapy]);
 
+  /* A clone either skips ahead or walks the whole flow; see clone-project. */
+  const cloneFullFlow =
+    !!clonedFrom && (currentBrandName.toLowerCase() !== clonedFrom.brandName.toLowerCase() || brief.trim().length > CLONE_LONG_PROMPT);
+
   const preparePlan = () => {
     if (!requestIsSpecific) {
       setClarificationOpen(true);
       return;
     }
+    if (clonedFrom) {
+      if (!cloneFullFlow) {
+        jumpAhead();
+        return;
+      }
+      /* A new brand or a long rework: every step, asked afresh. */
+      setBriefFromScenario(false);
+      useWorkspaceStore.getState().setCreativeStep("brief");
+    }
+    goPlan();
+  };
+
+  /** A clone's small change: on to the step before the editor, with the original's answers kept. */
+  const jumpAhead = () => {
+    if (!clonedFrom) return;
+    const w = useWorkspaceStore.getState();
+    const step = cloneJumpStep(assetType);
+    const said = [
+      { role: "user" as const, text: brief },
+      {
+        role: "swishx" as const,
+        text: `I've carried **${clonedFrom.title}** over and made your change. Here's the ${step.toLowerCase()}: check it, then go on to the editor.`,
+      },
+    ];
+    if (assetType === "video") {
+      /* The video's storyboard is the studio's first stage. */
+      w.setChatMessages(said);
+      w.setStudioEntry("create");
+      w.setVideoSubStage("studio");
+      w.setView("studio");
+      return;
+    }
+    w.setBriefFromScenario(true);
+    w.setCloneJump(true);
+    if (isInfographic) w.setCreativeStep("template");
+    goPlan();
+    w.setChatMessages(said);
+  };
+
+  /** Into the clone's editor, without the flow. */
+  const skipToEditor = () => {
+    const w = useWorkspaceStore.getState();
+    /* One opening line, so no studio seeds a made-up history: the original's chat stayed with it. */
+    w.setChatMessages([
+      {
+        role: "swishx",
+        text: clonedFrom
+          ? `This is a clone of **${clonedFrom.title}**, with its content, brand and settings. Its chat and comments stayed with the original, so this conversation starts here.`
+          : "Your project is ready to edit.",
+        seeded: true,
+      },
+    ]);
+    w.setStudioEntry("clone");
+    w.setVideoSubStage("studio");
+    w.setView("studio");
+  };
+
+  const goPlan = () => {
     const plan = deriveContentPlan({ assetType, brief, audience, market, intendedUse, selectedSourceIds, creationMode, sourceType, sourcePayload });
     setFormat(plan.format);
     setDuration(plan.length);
@@ -500,7 +564,10 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
           </div>
 
           {/* ── Prominently Wide AI Chat Input Box ── */}
-          <div className="w-full max-w-[940px] rounded-card border border-hair bg-card shadow-float focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/10 transition-all duration-200">
+          {/* A clone's original peeks out from behind the box's top-left corner, like a card under the one you're writing on. */}
+          <div className={cn("relative w-full max-w-[940px]", clonedFrom && "pt-11")}>
+          {clonedFrom && <ClonedFromChip from={clonedFrom} />}
+          <div className="relative z-10 w-full rounded-card border border-hair bg-card shadow-float focus-within:border-brand focus-within:ring-4 focus-within:ring-brand/10 transition-all duration-200">
             {/* ── What this prompt is already grounded in ──
                 Above the box, not under it. These are the answers the start
                 modal already took, and they qualify what you are about to
@@ -686,8 +753,24 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
                 </button>
               </div>
 
+              {/* A clone says where Send will take it, and offers the editor straight away. */}
+              {clonedFrom && (
+                <span className="hidden min-w-0 truncate text-label text-ink-4 md:block">
+                  {cloneFullFlow
+                    ? currentBrandName.toLowerCase() !== clonedFrom.brandName.toLowerCase()
+                      ? `New brand: goes through every step`
+                      : `Over ${CLONE_LONG_PROMPT} characters: goes through every step`
+                    : `Send goes to the ${cloneJumpStep(assetType).toLowerCase()}`}
+                </span>
+              )}
               {/* Far Right Bottom Action: Send Arrow CTA */}
               <div className="flex items-center gap-2.5 ml-auto shrink-0 pl-2">
+                {clonedFrom && (
+                  <Button size="sm" variant="secondary" onClick={skipToEditor} className="gap-1.5 font-bold">
+                    Skip to Editor
+                    <ArrowRight className="size-3.5" />
+                  </Button>
+                )}
                 <button
                   type="button"
                   onClick={preparePlan}
@@ -700,6 +783,7 @@ export function CreateScreen({ embedded = false }: { embedded?: boolean }) {
                 </button>
               </div>
             </div>
+          </div>
           </div>
 
           {/* Clarification warning */}

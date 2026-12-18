@@ -1,5 +1,6 @@
 "use client";
 
+import { CloneButton } from "@/features/workspace/clone-project";
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
@@ -1319,7 +1320,7 @@ export function EmailStudioScreen() {
             </div>
           </div>
           <div className="ml-auto flex items-center gap-2">
-            {!submitted && <ProjectMenu kind="email" fallback={p.title} />}
+            {!submitted && <ProjectMenu kind="email" fallback={p.title} cloneable />}
             <button
               type="button"
               onClick={toggleCopilotPanel}
@@ -1341,6 +1342,7 @@ export function EmailStudioScreen() {
                     Edit
                   </Button>
                 )}
+                {canEdit && <CloneButton status="Approved" />}
                 {/* Not held for approval: MLR happens in PromoMats, and this is what goes there. */}
                 {canEdit && (
                   <Button size="sm" onClick={() => setExportOpen(true)} className="gap-1.5 px-4 font-bold">

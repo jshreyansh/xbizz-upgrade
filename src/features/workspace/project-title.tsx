@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, EllipsisVertical, Globe, Lock, Pencil, Search, Users, X } from "lucide-react";
+import { Check, Copy, EllipsisVertical, Globe, Lock, Pencil, Search, Users, X } from "lucide-react";
+import { useCloneProject } from "@/features/workspace/clone-project";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { Text } from "@/components/ui/text";
@@ -108,11 +109,13 @@ function RenameInput({ initial, className, onDone }: { initial: string; classNam
 
 /** The project ⋮: rename and sharing for everyone, then the dev tools under their own divider. */
 export function ProjectMenu({
-  kind, fallback, published, dev,
+  kind, fallback, published, dev, cloneable,
 }: {
   kind: Kind;
   fallback: string;
   published?: boolean;
+  /** In the editor: offers Clone, a new project from this one. */
+  cloneable?: boolean;
   /** Dev-only rows; given a close function. */
   dev?: (close: () => void) => ReactNode;
 }) {
@@ -123,6 +126,7 @@ export function ProjectMenu({
   const [shareOpen, setShareOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const ownerName = members.find((m) => m.id === sharing.ownerId)?.name ?? "the owner";
+  const { clone, dialog: cloneDialog } = useCloneProject();
 
   useEffect(() => {
     if (!open) return;
@@ -137,7 +141,7 @@ export function ProjectMenu({
   }, [open]);
 
   /* Nothing to rename, share or check: no menu, rather than a menu of disabled rows. */
-  if (!isOwner && !dev) return null;
+  if (!isOwner && !dev && !cloneable) return null;
 
   const item = "flex w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 py-2 text-left text-body-lg font-semibold text-ink-2 transition-colors hover:bg-subtle hover:text-ink disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -168,6 +172,13 @@ export function ProjectMenu({
               <span className="text-caption font-bold text-ink-4">{visibilityLabel(sharing.visibility)}</span>
             </button>
           )}
+          {cloneable && (
+            <button type="button" role="menuitem" className={item} onClick={() => { setOpen(false); clone(undefined, "Draft"); }}>
+              <Copy className="size-4 text-ink-3" />
+              <span className="flex-1">Clone</span>
+              <span className="text-caption font-bold text-ink-4">New project</span>
+            </button>
+          )}
           {!isOwner && (
             <p className="px-2.5 pb-1 pt-0.5 text-caption leading-snug text-ink-4">Only {ownerName} can rename or change sharing.</p>
           )}
@@ -180,6 +191,7 @@ export function ProjectMenu({
         </div>
       )}
       {shareOpen && <ShareDraftModal kind={kind} fallback={fallback} open onClose={() => setShareOpen(false)} />}
+      {cloneDialog}
     </div>
   );
 }

@@ -5,6 +5,8 @@ import { BadgeCheck, Clock, History, RotateCcw, Sparkles, X } from "lucide-react
 import { Portal } from "@/components/ui/portal";
 import { Button, IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { ClonedFromEntry } from "@/features/workspace/clone-project";
+import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 
 /**
  * Version history, the way Google Docs keeps it — numbered the way releases are.
@@ -155,7 +157,7 @@ export function buildHistory({
       };
       out.push(between);
     }
-    const from = out[out.length - 1];
+    const from = out[out.length - 1] ?? current;
     out.push({
       id: `V${n}`,
       label: `Version ${n}`,
@@ -196,8 +198,10 @@ export function VersionHistoryButton({
   onRestore: (version: HistoryVersion) => void;
 }) {
   const [open, setOpen] = useState(false);
+  /* A clone starts fresh: its history is its own sessions, then where it came from. */
+  const isClone = useWorkspaceStore((s) => !!s.clonedFrom);
   const versions = buildHistory({
-    samples,
+    samples: isClone ? [] : samples,
     publishedCount,
     current: { day: "Today", span: `${sessionStart} – now`, author, edits: editCount, summary: [] },
   });
@@ -322,6 +326,10 @@ function VersionHistoryModal({
                   </ul>
                 </li>
               ))}
+              {/* A clone's history starts at its original. */}
+              <li>
+                <ClonedFromEntry className="m-1 mt-3" />
+              </li>
             </ol>
 
             {/* The version itself, as Preview and Publish shows the asset. */}

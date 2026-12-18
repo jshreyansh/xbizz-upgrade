@@ -96,7 +96,9 @@ export function EmailDirectionsScreen() {
   const research = usePlanResearch();
   const hasSources = dossierInUse || uploadedDocs.length > 0;
 
-  const [stage, setStage] = useState<"input" | "drafting" | "emailplan" | "building">("input");
+  /* A clone's short prompt skips ahead: the email is redrafted from the original's answers. */
+  /* Cleared once the plan opens, not on mount: the screen mounts twice on the way in. */
+  const [stage, setStage] = useState<"input" | "drafting" | "emailplan" | "building">(() => (useWorkspaceStore.getState().cloneJump ? "drafting" : "input"));
   const [editing, setEditing] = useState<string | null>(null);
   const [approvedModalOpen, setApprovedModalOpen] = useState(false);
   const [previewPiece, setPreviewPiece] = useState<EmailPiece | null>(null);
@@ -316,6 +318,7 @@ export function EmailDirectionsScreen() {
   ];
   const draftEmail = () => setStage("drafting");
   const openEmailPlan = () => {
+    useWorkspaceStore.getState().setCloneJump(false);
     setStage("emailplan");
     addChatMessage({
       role: "swishx",

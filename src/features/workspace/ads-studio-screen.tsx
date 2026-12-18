@@ -1,5 +1,5 @@
 "use client";
-
+import { CloneButton, statusFromReview } from "@/features/workspace/clone-project";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowUpLeft,
@@ -47,13 +47,11 @@ import { Segmented, SegmentedButton } from "@/components/patterns/segmented";
 import { Toast, useToast } from "@/components/patterns/toast";
 import { cn } from "@/lib/cn";
 import { Toggle } from "@/features/settings/settings-parts";
-import { useSettingsStore } from "@/features/settings/settings-store";
 import { DossierReaderModal } from "@/features/dossiers/dossier-reader-modal";
 import { dossierFor } from "@/features/dossiers/dossier-for";
 import type { BrandDossier } from "@/features/dossiers/dossier-types";
 import { moleculeFor } from "@/features/workspace/grounding-dossiers";
-import { useWorkspaceStore, type AdCampaignSnapshot } from "@/features/workspace/workspace-store";
-import { useAdSubject } from "@/features/workspace/ad-subject";
+import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { useProjectExit } from "@/features/workspace/project-exit";
 import { ProjectMenu, ProjectTitle } from "@/features/workspace/project-title";
 import { VersionChip, buildVersions } from "@/features/workspace/version-trail";
@@ -64,7 +62,8 @@ import { ReviewStatusBanner, useAssetReview } from "@/features/review/asset-revi
 import { ReviewComments } from "@/features/workspace/review-comments";
 import type { AssetComment } from "@/features/workspace/asset-comments";
 import { ShareReviewModal } from "@/features/workspace/share-review-modal";
-import { AdsPreviewGallery, GalleryFilm, GalleryPager, type GalleryGroup } from "@/features/workspace/ads-preview-gallery";
+import { AdsPreviewGallery } from "@/features/workspace/ads-preview-gallery";
+import { buildAdsGallery, sizeWords, useAdCampaignBuild } from "@/features/workspace/ads-campaign-preview";
 import { InspectorTabButton, InspectorTabStrip, ReadOnlyChatNote } from "@/components/patterns/inspector-tabs";
 import { ChapterScrubber } from "@/features/workspace/chapter-scrubber";
 import { SearchAdCard, SearchChecks, SearchLines } from "@/features/workspace/search-ad-preview";
@@ -83,29 +82,15 @@ import {
 import {
   AD_KIND_PRESETS,
   AD_PLACEMENTS,
-  adClaims,
-  brandAdFacts,
-  closingLine,
-  defaultNextStep,
-  leadMessages,
   type AdClaim,
 } from "@/features/workspace/ad-options";
 import {
-  buildAdOutputs,
-  buildAdStory,
-  buildCarousel,
-  buildDocumentAd,
-  buildImageAd,
-  conditionFor,
-  majorStatement,
-  buildSearchAd,
   searchCombination,
   HEADLINE_MAX,
   DESCRIPTION_MAX,
   type SearchAdPlan,
   type SearchLine,
 } from "@/features/workspace/ad-campaign";
-import { CAROUSEL_TEMPLATES, DOCUMENT_TEMPLATES, IMAGE_TEMPLATES } from "@/features/workspace/ad-templates";
 import {
   AdCard,
   AdDocPage,
@@ -216,46 +201,13 @@ export function AdsStudioScreen() {
   const exit = useProjectExit();
   const { message: toastMessage, open: toastOpen, tone: toastTone, showToast } = useToast();
 
-  /* ── The campaign, rebuilt from what the plan settled ── */
-  const { brandName, brandId, condition } = useAdSubject();
-  const allClaims = adClaims(brandId);
-  const who = audience === "HCP" ? "HCP" : "Patient";
+  /* ── The campaign, rebuilt from what the plan settled (shared with the clone's preview) ── */
+  const build = useAdCampaignBuild();
+  const { brandName, brandId, condition, allClaims, who, campaign, claims, words, outputs, story, imagePlan, cards, pages, safetyText, number, copy, palette, videoShapes, stillShapes, hasBanners, imageSizes, hasVideo, hasImage, hasCarousel, hasSearch, hasDocument, searchBase, sizeCount, adCount, imageTemplate, carouselTemplate, imageLayout, carouselLayout, documentTemplate, documentLayout, lookNote } = build;
   const title = projectName || `${brandName} · ${AD_KIND_PRESETS[adKind].noun}`;
-  /* Opened without going through the plan (a reload, a dev shortcut): the plan's own defaults. */
-  const campaign: AdCampaignSnapshot = adCampaign ?? {
-    leadMessage: leadMessages(adType, brandName, allClaims, condition)[0] ?? brandName,
-    claimIds: allClaims.slice(0, 2).map((c) => c.id),
-    closing: closingLine(defaultNextStep(adKind, who), adType, brandName),
-    keptIds: buildAdOutputs(adPlacements, adType, adFormats, adBanners).map((o) => o.id),
-    look: { mode: "template" },
-  };
-  const claims = allClaims.filter((c) => campaign.claimIds.includes(c.id));
-  const words = { brandId, brand: brandName, adType, claims, leadMessage: campaign.leadMessage, closing: campaign.closing, condition };
-  const outputs = buildAdOutputs(adPlacements, adType, adFormats, adBanners).filter((o) => campaign.keptIds.includes(o.id));
-  const story = buildAdStory(words);
-  const imagePlan = buildImageAd(words);
-  const cards = buildCarousel(words);
-  const pages = buildDocumentAd({ ...words, condition: condition ?? conditionFor(brandId) });
   /* The search ad's lines, with any pins moved in the editor. 0 means unpinned. */
   const [pins, setPins] = useState<Record<string, 0 | 1 | 2 | 3>>({});
   const [searchCombo, setSearchCombo] = useState(0);
-  const safetyText = majorStatement(brandId, brandName);
-  const number = claims.map((c) => c.text.match(/\d+%/)?.[0]).find(Boolean);
-  const copy = { headline: imagePlan.headline, support: imagePlan.support, riskLine: imagePlan.riskLine, number, packshot: imagePlan.packshot };
-
-  const kitColors = useSettingsStore((s) => s.brandKit.colors);
-  const palette = adType === "unbranded" ? { primary: "#3f4a5a", callout: "#eef1f4" } : { primary: kitColors.primary, callout: kitColors.callout };
-
-  const videoShapes = outputs.filter((o) => o.format === "video").map((o) => o.shape as VideoShape);
-  const stillShapes = outputs.filter((o) => o.format === "image").map((o) => o.shape as StillSize);
-  const hasBanners = outputs.some((o) => o.format === "banner");
-  const imageSizes: StillSize[] = [...stillShapes, ...(hasBanners ? BANNER_SIZES : [])];
-  const hasVideo = videoShapes.length > 0;
-  const hasImage = imageSizes.length > 0;
-  const hasCarousel = outputs.some((o) => o.format === "carousel");
-  const hasSearch = outputs.some((o) => o.format === "text");
-  const hasDocument = outputs.some((o) => o.format === "document");
-  const searchBase = hasSearch ? buildSearchAd({ ...words, boxedWarning: brandAdFacts(brandId).boxedWarning }) : null;
   const withPin = (prefix: string) => (line: SearchLine, i: number): SearchLine => {
     const p = pins[`${prefix}.${i}`];
     return p === undefined ? line : { ...line, pin: p === 0 ? undefined : p };
@@ -263,23 +215,6 @@ export function AdsStudioScreen() {
   const searchPlan: SearchAdPlan | null = searchBase
     ? { ...searchBase, headlines: searchBase.headlines.map(withPin("search.h")), descriptions: searchBase.descriptions.map(withPin("search.d")) }
     : null;
-  const sizeCount = videoShapes.length + stillShapes.length + (hasBanners ? BANNER_SIZES.length : 0) + (hasCarousel ? 1 : 0) + (hasDocument ? 1 : 0) + (hasSearch ? 1 : 0);
-  const adCount = Number(hasVideo) + Number(hasImage) + Number(hasCarousel) + Number(hasDocument) + Number(hasSearch);
-
-  const imageTemplate = IMAGE_TEMPLATES.find((t) => t.id === campaign.look.image);
-  const carouselTemplate =
-    CAROUSEL_TEMPLATES.find((t) => t.id === campaign.look.carousel) ??
-    CAROUSEL_TEMPLATES.find((t) => t.layout === imageTemplate?.layout);
-  const imageLayout = imageTemplate?.layout ?? "photo";
-  const carouselLayout = carouselTemplate?.layout ?? "split";
-  /* The document's own template; opened without one, the image ad's family. */
-  const documentTemplate =
-    DOCUMENT_TEMPLATES.find((t) => t.id === campaign.look.document) ??
-    DOCUMENT_TEMPLATES.find((t) => t.layout === imageTemplate?.layout);
-  const documentLayout = documentTemplate?.layout ?? "split";
-  const lookNote =
-    campaign.look.mode === "references" ? "Following your references" : campaign.look.mode === "fresh" ? "Designed by SwishX" : null;
-
   /* ── Making the ads: each one arrives in turn ── */
   const readyAt = (i: number) => 1800 + i * 1100;
   const [elapsed, setElapsed] = useState(0);
@@ -409,8 +344,6 @@ export function AdsStudioScreen() {
     chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [chatMessages]);
 
-  const sizeWords = (sizes: string[]) =>
-    sizes.length <= 1 ? sizes.join("") : `${sizes.slice(0, -1).join(", ")} and ${sizes[sizes.length - 1]}`;
   /* What a change made now reaches: one size, or every size of this ad. */
   const scopeLabel = (() => {
     if (focus === "all") return "Every ad in the campaign";
@@ -1507,144 +1440,7 @@ export function AdsStudioScreen() {
   );
 
   /* ── Every ad for Preview and Publish: tiles, and each one opened large ── */
-  const galleryGroups: GalleryGroup[] = [
-    ...(hasVideo
-      ? [
-          {
-            title: `Video story · ${filmLength} sec`,
-            items: [
-              {
-                key: "video",
-                label: "Video Story",
-                sub: `${story.length} scenes · ${sizeWords(videoShapes)}`,
-                thumb: (
-                  <Scaled w={VIDEO_SIZE[railThumbShape].w} h={VIDEO_SIZE[railThumbShape].h} width={railThumbShape === "16:9" ? 220 : 110}>
-                    <AdVideoFrame scene={story[0]} shape={railThumbShape} brandName={brandName} adType={adType} logoCorner={logoCorner[railThumbShape]} prefix="gallery" edit={still(railThumbShape)} />
-                  </Scaled>
-                ),
-                full: <GalleryFilm story={story} shapes={videoShapes} brandName={brandName} adType={adType} logoCorner={logoCorner} edit={(sz) => still(sz)} width={520} />,
-              },
-            ],
-          },
-        ]
-      : []),
-    ...(hasImage
-      ? [
-          {
-            title: "Image Ad",
-            items: imageSizes.map((size) => {
-              const box = STILL_SIZE[size];
-              const ratio = box.w / box.h;
-              return {
-                key: `image:${size}`,
-                label: size,
-                sub: BANNER_SIZES.includes(size) ? "Display banner" : outputs.find((o) => o.shape === size && o.format === "image")?.placements.map((p) => p.split(" · ")[1]).join(" · ") ?? "",
-                thumb: (
-                  <Scaled w={box.w} h={box.h} width={ratio > 2 ? Math.min(box.w * 0.5, 240) : Math.round(ratio * 130)}>
-                    <AdStill size={size} layout={imageLayout} copy={copy} palette={palette} brandName={brandName} adType={adType} prefix={`gallery:${size}`} edit={still(size)} />
-                  </Scaled>
-                ),
-                full: (
-                  <div className="flex justify-center">
-                    <div className="overflow-hidden rounded-chip shadow-float">
-                      <Scaled w={box.w} h={box.h} width={ratio > 2 ? Math.min(box.w, 600) : Math.round(Math.min(440, 420 * ratio))}>
-                        <AdStill size={size} layout={imageLayout} copy={copy} palette={palette} brandName={brandName} adType={adType} prefix={`gallery-full:${size}`} edit={still(size)} />
-                      </Scaled>
-                    </div>
-                  </div>
-                ),
-              };
-            }),
-          },
-        ]
-      : []),
-    ...(hasCarousel
-      ? [
-          {
-            title: `Carousel · ${cards.length} cards`,
-            items: [
-              {
-                key: "carousel",
-                label: "Carousel",
-                sub: `${cards.length} cards · 1:1`,
-                thumb: (
-                  <Scaled w={CARD_SIZE.w} h={CARD_SIZE.h} width={130}>
-                    <AdCard card={cards[0]} index={0} layout={carouselLayout} palette={palette} brandName={brandName} adType={adType} riskLine={copy.riskLine} safetyText={safetyText} number={number} edit={still()} />
-                  </Scaled>
-                ),
-                full: (
-                  <GalleryPager
-                    width={400}
-                    label={(i) => `Card ${i + 1} · ${cards[i]?.role}`}
-                    pages={cards.map((c, i) => (
-                      <Scaled key={i} w={CARD_SIZE.w} h={CARD_SIZE.h} width={400}>
-                        <AdCard card={c} index={i} layout={carouselLayout} palette={palette} brandName={brandName} adType={adType} riskLine={copy.riskLine} safetyText={safetyText} number={number} edit={still()} />
-                      </Scaled>
-                    ))}
-                  />
-                ),
-              },
-            ],
-          },
-        ]
-      : []),
-    ...(hasDocument
-      ? [
-          {
-            title: `Document · ${pages.length} pages`,
-            items: [
-              {
-                key: "document",
-                label: "Document",
-                sub: `${pages.length} pages · 4:5 PDF`,
-                thumb: (
-                  <Scaled w={DOC_SIZE.w} h={DOC_SIZE.h} width={110}>
-                    <AdDocPage page={pages[0]} index={0} total={pages.length} layout={documentLayout} number={number} palette={palette} brandName={brandName} adType={adType} riskLine={copy.riskLine} edit={still()} />
-                  </Scaled>
-                ),
-                full: (
-                  <GalleryPager
-                    width={340}
-                    label={(i) => `Page ${i + 1} · ${pages[i]?.role}`}
-                    pages={pages.map((pg, i) => (
-                      <Scaled key={i} w={DOC_SIZE.w} h={DOC_SIZE.h} width={340}>
-                        <AdDocPage page={pg} index={i} total={pages.length} layout={documentLayout} number={number} palette={palette} brandName={brandName} adType={adType} riskLine={copy.riskLine} edit={still()} />
-                      </Scaled>
-                    ))}
-                  />
-                ),
-              },
-            ],
-          },
-        ]
-      : []),
-    ...(searchPlan
-      ? [
-          {
-            title: "Search Ad · Google",
-            items: [
-              {
-                key: "search",
-                label: "Search Ad",
-                sub: `${searchPlan.headlines.length} headlines · ${searchPlan.descriptions.length} descriptions`,
-                thumb: (
-                  <span className="block w-[300px] p-2">
-                    <SearchAdCard plan={searchPlan} combo={searchCombination(searchPlan, 0)} />
-                  </span>
-                ),
-                full: (
-                  <div className="mx-auto max-w-[620px] space-y-4">
-                    <SearchAdCard plan={searchPlan} combo={searchCombination(searchPlan, 0)} />
-                    <SearchLines title="Headlines" lines={searchPlan.headlines} max={HEADLINE_MAX} limit={15} idPrefix="gallery.h" />
-                    <SearchLines title="Descriptions" lines={searchPlan.descriptions} max={DESCRIPTION_MAX} limit={4} idPrefix="gallery.d" />
-                  </div>
-                ),
-              },
-            ],
-          },
-        ]
-      : []),
-  ];
+  const galleryGroups = buildAdsGallery(build, { still, logoCorner, searchPlan });
 
   const main = (
     <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-[#eef1ed]">
@@ -1829,7 +1625,7 @@ export function AdsStudioScreen() {
           </div>
           <div className="ml-auto flex items-center gap-2">
             {/* Rename and sharing belong to the draft, not the published review. */}
-            {!submitted && <ProjectMenu kind="ad" fallback={title} />}
+            {!submitted && <ProjectMenu kind="ad" fallback={title} cloneable />}
             <button
               type="button"
               onClick={toggleCopilotPanel}
@@ -1852,6 +1648,7 @@ export function AdsStudioScreen() {
                     Edit
                   </Button>
                 )}
+                {assetReview.canEdit && <CloneButton status={statusFromReview(assetReview.item?.status)} />}
                 {assetReview.canEdit && (
                   <Button size="sm" onClick={() => setShareOpen(true)} disabled={assetReview.shareLocked} title={assetReview.shareNote} className="gap-1.5 px-4 font-bold">
                     <Share2 className="size-3.5" />

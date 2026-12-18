@@ -5,14 +5,12 @@ import { Chip, type ChipProps } from "@/components/ui/chip";
 import { AssetVideo } from "@/features/workspace/asset-video";
 import type { LibraryAsset } from "@/features/content-library/content-library-data";
 
-/* The library's status tags on the shared Chip tones. "In MLR review" keeps
-   its amber ink so it still reads apart from "Changes requested". */
+/* The library's four statuses on the shared Chip tones, as the platform colours them. */
 const STATUS_CHIP: Record<LibraryAsset["status"], { tone: ChipProps["tone"]; className?: string }> = {
   Draft: { tone: "neutral", className: "border-hair-2" },
-  Published: { tone: "ok" },
-  Approved: { tone: "brand", className: "bg-tint-2" },
-  "In MLR review": { tone: "warn", className: "text-accent-amber" },
-  "Changes requested": { tone: "warn" },
+  "In review": { tone: "neutral", className: "border-info-line bg-info-bg text-info" },
+  Approved: { tone: "ok" },
+  Archived: { tone: "neutral" },
 };
 
 export function StatusChip({ status }: { status: LibraryAsset["status"] }) {

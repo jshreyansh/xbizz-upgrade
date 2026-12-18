@@ -22,12 +22,16 @@ export interface LibraryAsset {
   audience: string;
   /** "16:9 · 50 sec" for video, "A4 · 2 pages" for a creative. */
   spec: string;
-  status: "Draft" | "Published" | "In MLR review" | "Changes requested" | "Approved";
+  /** The platform's four. A draft MLR sent back is a Draft again. */
+  status: AssetStatus;
   /**
-   * Where it is in its life, which is a different question from its review
-   * status: a draft can be in MLR, and an archived asset was published once.
+   * How far a draft has got through its studio's steps (see ASSET_STEPS), as
+   * a 1-based step. Absent once it is made: a finished draft, or anything in
+   * review, approved or archived.
    */
-  stage: "draft" | "published" | "archived";
+  step?: number;
+  /** The step it is on failed, e.g. generation; the tile offers Retry. */
+  failed?: boolean;
   updated: string;
   /** Who made it. Drafts are private to them unless shared (see project-sharing). */
   ownerId: string;
@@ -47,6 +51,26 @@ export interface LibraryAsset {
   email?: { audience: EmailAudience; sender: EmailSender; purpose: EmailPurpose; dossierId: string };
 }
 
+export type AssetStatus = "Draft" | "In review" | "Approved" | "Archived";
+
+/** Approved and archived work is out of its owner's hands; drafts and work in review are private unless shared. */
+export const isPrivateStatus = (s: AssetStatus) => s === "Draft" || s === "In review";
+
+/**
+ * Each studio's steps, as the platform counts them on a tile ("3 of 5 ·
+ * Storyboard"). The editor is the step a clone can start from.
+ */
+export const ASSET_STEPS: Record<"video" | "docs" | "ad" | "email", string[]> = {
+  video: ["Brief", "Need your input", "Storyboard", "Video Editor", "Review"],
+  docs: ["Brief", "Need your input", "Layout", "Generating", "Document editor", "Review"],
+  ad: ["Brief", "Need your input", "Campaign plan", "Editor", "Review"],
+  email: ["Brief", "Need your input", "Email plan", "Editor", "Review"],
+};
+export const stepsFor = (kind: AssetType) =>
+  kind === "video" ? ASSET_STEPS.video : kind === "ad" ? ASSET_STEPS.ad : kind === "email" ? ASSET_STEPS.email : ASSET_STEPS.docs;
+/** The 1-based step a kind's editor is at. */
+export const editorStep = (kind: AssetType) => stepsFor(kind).findIndex((s) => /editor/i.test(s)) + 1;
+
 export const LIBRARY_ASSETS: LibraryAsset[] = [
   {
     id: "velmora-launch-ads",
@@ -56,8 +80,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Velmora",
     audience: "Patients",
     spec: "5 ads · 6 sizes",
-    status: "Published",
-    stage: "published",
+    status: "Approved",
     updated: "Oct 22, 2026",
     ownerId: "m1",
     views: 128,
@@ -83,8 +106,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Velmora",
     audience: "HCP · Dermatology",
     spec: "16:9 · 50 sec",
-    status: "Published",
-    stage: "published",
+    status: "Approved",
     updated: "Sep 19, 2026",
     ownerId: "m1",
     views: 412,
@@ -100,8 +122,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Velmora",
     audience: "HCP · Dermatology",
     spec: "Landscape · 1 page",
-    status: "Published",
-    stage: "published",
+    status: "Approved",
     updated: "Sep 18, 2026",
     ownerId: "m2",
     views: 288,
@@ -119,8 +140,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Velmora",
     audience: "Patients",
     spec: "16:9 · 45 sec",
-    status: "In MLR review",
-    stage: "draft",
+    status: "In review",
     updated: "Sep 21, 2026",
     ownerId: "m1",
     views: 96,
@@ -137,7 +157,6 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     audience: "HCP · Oncology",
     spec: "9:16 · 40 sec",
     status: "Approved",
-    stage: "published",
     updated: "Sep 15, 2026",
     ownerId: "m1",
     views: 173,
@@ -153,8 +172,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Onkavia",
     audience: "HCP · Oncology",
     spec: "A4 print · 1 page",
-    status: "Published",
-    stage: "published",
+    status: "Approved",
     updated: "Sep 15, 2026",
     ownerId: "m2",
     views: 134,
@@ -172,8 +190,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Nirvexa",
     audience: "Field force",
     spec: "16:9 · 3 pages",
-    status: "In MLR review",
-    stage: "draft",
+    status: "In review",
     updated: "Sep 8, 2026",
     ownerId: "m2",
     views: 61,
@@ -191,8 +208,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Nirvexa",
     audience: "HCP · Immunology",
     spec: "9:16 · 30 sec",
-    status: "Published",
-    stage: "archived",
+    status: "Archived",
     updated: "Sep 1, 2026",
     ownerId: "m2",
     views: 502,
@@ -208,8 +224,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Cardioxa",
     audience: "Patients",
     spec: "3:4 tablet · 1 page",
-    status: "Approved",
-    stage: "archived",
+    status: "Archived",
     updated: "Aug 24, 2026",
     ownerId: "m1",
     views: 219,
@@ -228,7 +243,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     audience: "HCP · Dermatology",
     spec: "A5 print · 1 page",
     status: "Draft",
-    stage: "draft",
+    step: 5,
     updated: "Oct 20, 2026",
     ownerId: "m0",
     views: 0,
@@ -247,7 +262,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     audience: "Patients",
     spec: "A4 print · 2 pages",
     status: "Draft",
-    stage: "draft",
+    step: 2,
     updated: "Oct 19, 2026",
     ownerId: "m1",
     views: 0,
@@ -266,8 +281,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Onkavia",
     audience: "HCP · Oncology",
     spec: "4 ads · 5 sizes",
-    status: "In MLR review",
-    stage: "draft",
+    status: "In review",
     updated: "Nov 12, 2026",
     ownerId: "m1",
     views: 34,
@@ -292,8 +306,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Cardioxa",
     audience: "Consumers",
     spec: "3 ads · 4 sizes",
-    status: "Published",
-    stage: "published",
+    status: "Approved",
     updated: "Oct 30, 2026",
     ownerId: "m2",
     views: 241,
@@ -318,8 +331,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Onkavia",
     audience: "HCP · Oncology",
     spec: "16:9 · 60 sec",
-    status: "Published",
-    stage: "published",
+    status: "Approved",
     updated: "Nov 6, 2026",
     ownerId: "m2",
     views: 187,
@@ -336,7 +348,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     audience: "Patients",
     spec: "9:16 · 35 sec",
     status: "Draft",
-    stage: "draft",
+    step: 3,
     updated: "Nov 14, 2026",
     ownerId: "m0",
     views: 0,
@@ -352,8 +364,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Onkavia",
     audience: "HCP · Oncology",
     spec: "Rep email · Veeva",
-    status: "Published",
-    stage: "published",
+    status: "Approved",
     updated: "Nov 10, 2026",
     ownerId: "m1",
     views: 156,
@@ -373,7 +384,6 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     audience: "HCP · Dermatology",
     spec: "Brand email · broadcast",
     status: "Approved",
-    stage: "published",
     updated: "Oct 24, 2026",
     ownerId: "m2",
     views: 342,
@@ -392,8 +402,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Nirvexa",
     audience: "HCP · Immunology",
     spec: "Rep email · Veeva",
-    status: "In MLR review",
-    stage: "draft",
+    status: "In review",
     updated: "Nov 15, 2026",
     ownerId: "m1",
     views: 12,
@@ -412,8 +421,7 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     brand: "Onkavia",
     audience: "HCP · Oncology",
     spec: "MSL email · Veeva",
-    status: "Published",
-    stage: "published",
+    status: "Approved",
     updated: "Nov 3, 2026",
     ownerId: "m2",
     views: 48,
@@ -433,7 +441,6 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     audience: "P&T committees",
     spec: "Rep email · Veeva",
     status: "Draft",
-    stage: "draft",
     updated: "Nov 17, 2026",
     ownerId: "m0",
     views: 0,
@@ -443,5 +450,58 @@ export const LIBRARY_ASSETS: LibraryAsset[] = [
     metric: "Preparing for P&T",
     metricLabel: "Formulary review",
     email: { audience: "PT_Committee", sender: "rep", purpose: "formulary", dossierId: "velmora-heor" },
+  },
+  /* Drafts still being made, one at each kind of step, so the tiles show the progress the platform does. */
+  {
+    id: "onkavia-dosing-explainer",
+    title: "Onkavia Dosing Explainer",
+    kind: "video",
+    scenarioId: "hcp-launch",
+    brand: "Onkavia",
+    audience: "HCP · Oncology",
+    spec: "16:9 · 45 sec",
+    status: "Draft",
+    step: 1,
+    updated: "Dec 16, 2026",
+    ownerId: "m0",
+    views: 0,
+    comments: 0,
+    gradient: "linear-gradient(150deg,#1e1b4b,#3730a3 55%,#6366f1)",
+  },
+  {
+    id: "velmora-hcp-ads",
+    title: "Velmora · HCP Ads",
+    kind: "ad",
+    scenarioId: "hcp-launch",
+    brand: "Velmora",
+    audience: "HCP · Dermatology",
+    spec: "4 ads · 5 sizes",
+    status: "Draft",
+    step: 2,
+    updated: "Dec 15, 2026",
+    ownerId: "m0",
+    views: 0,
+    comments: 0,
+    gradient: "linear-gradient(150deg,#134e4a,#0f766e 55%,#14b8a6)",
+  },
+  {
+    id: "cardioxa-hcp-detail-aid",
+    title: "Cardioxa · HCP Detail Aid",
+    kind: "infographic",
+    scenarioId: "mechanism-infographic",
+    brand: "Cardioxa",
+    audience: "HCP · Cardiology",
+    spec: "A4 · 2 pages",
+    status: "Draft",
+    step: 4,
+    failed: true,
+    updated: "Dec 12, 2026",
+    ownerId: "m0",
+    views: 0,
+    comments: 0,
+    gradient: "linear-gradient(150deg,#7f1d1d,#b91c1c 55%,#ef4444)",
+    badge: "Detail Aid",
+    metric: "2 pages",
+    metricLabel: "Heart failure outcomes",
   },
 ];

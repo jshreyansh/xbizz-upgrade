@@ -3,18 +3,18 @@
 import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/features/workspace/app-shell";
-import { ContentLibraryScreen, type StageFilter } from "@/features/content-library/content-library-screen";
+import { ContentLibraryScreen, type StatusFilter } from "@/features/content-library/content-library-screen";
 import { RenderingNotice } from "@/features/content-library/rendering-notice";
 
-const STAGES: StageFilter[] = ["all", "draft", "shared", "published", "archived"];
+/* `?stage=archived` (or draft) opens with that status picked: where a closed project is sent. */
+const FROM_STAGE: Record<string, StatusFilter> = { draft: "Draft", review: "In review", approved: "Approved", published: "Approved", archived: "Archived" };
 
-/* `?stage=archived` opens on that tab: where a closed project is sent. */
 function ContentLibraryContent() {
   const stage = useSearchParams().get("stage");
-  const initialStage = STAGES.find((s) => s === stage) ?? "all";
+  const initialStage = (stage && FROM_STAGE[stage]) || null;
   return (
     <AppShell pageTitle="All Content">
-      <ContentLibraryScreen key={initialStage} initialStage={initialStage} />
+      <ContentLibraryScreen key={initialStage ?? "all"} initialStatus={initialStage} />
       <RenderingNotice />
     </AppShell>
   );

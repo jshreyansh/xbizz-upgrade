@@ -603,7 +603,7 @@ export const uploadedPiece = (u: EmailUpload): EmailPiece => ({
   approval: "New · goes to MLR",
   upload: u,
   asset: {
-    id: u.id, title: u.name, kind: "infographic", scenarioId: "", brand: "", audience: "", spec: "", status: "Draft", stage: "draft", updated: "", ownerId: "", views: 0, comments: 0,
+    id: u.id, title: u.name, kind: "infographic", scenarioId: "", brand: "", audience: "", spec: "", status: "Draft", updated: "", ownerId: "", views: 0, comments: 0,
     gradient: "linear-gradient(150deg,#475569,#94a3b8)",
   },
 });
@@ -613,8 +613,8 @@ export const sentAsAttachment = (piece: EmailPiece) => piece.kind === "Docs";
 
 const NOT_YET: Partial<Record<LibraryAsset["status"], string>> = {
   Draft: "Still a draft. It can be linked once approved.",
-  "In MLR review": "In MLR review. It can be linked once approved.",
-  "Changes requested": "MLR asked for changes. It can be linked once approved.",
+  "In review": "In MLR review. It can be linked once approved.",
+  Archived: "Archived. It can't be linked.",
 };
 
 /**
@@ -629,7 +629,7 @@ export function libraryPieces(brandName: string, audience: EmailAudience = "HCP"
   const forPatients = audience === "Patient";
   /* Not other emails: an email can't be linked from or attached to an email. */
   let matches = LIBRARY_ASSETS.filter(
-    (a) => a.kind !== "email" && a.brand.toLowerCase() === (brandName || "").toLowerCase() && a.stage !== "archived" && /patient/i.test(a.audience) === forPatients && !/field/i.test(a.audience)
+    (a) => a.kind !== "email" && a.brand.toLowerCase() === (brandName || "").toLowerCase() && a.status !== "Archived" && /patient/i.test(a.audience) === forPatients && !/field/i.test(a.audience)
   );
 
   // If brand has no direct matching assets in mock library, provide brand-adapted approved assets
@@ -644,8 +644,7 @@ export function libraryPieces(brandName: string, audience: EmailAudience = "HCP"
         brand: brandDisplay,
         audience: forPatients ? "Patients" : "HCP",
         spec: "16:9 · 45 sec",
-        status: "Published",
-        stage: "published",
+        status: "Approved",
         updated: "Oct 12, 2026",
         ownerId: "m1",
         views: 140,
@@ -661,8 +660,7 @@ export function libraryPieces(brandName: string, audience: EmailAudience = "HCP"
         brand: brandDisplay,
         audience: forPatients ? "Patients" : "HCP",
         spec: "Landscape · 1 page",
-        status: "Published",
-        stage: "published",
+        status: "Approved",
         updated: "Oct 15, 2026",
         ownerId: "m2",
         views: 95,
@@ -680,8 +678,7 @@ export function libraryPieces(brandName: string, audience: EmailAudience = "HCP"
         brand: brandDisplay,
         audience: forPatients ? "Patients" : "HCP",
         spec: "4 ads · 4 formats",
-        status: "Published",
-        stage: "published",
+        status: "Approved",
         updated: "Oct 22, 2026",
         ownerId: "m1",
         views: 210,
@@ -705,7 +702,7 @@ export function libraryPieces(brandName: string, audience: EmailAudience = "HCP"
   const result: EmailPiece[] = [];
 
   matches.forEach((a) => {
-    const linkable = a.status === "Approved" || a.status === "Published";
+    const linkable = a.status === "Approved";
     const approval = linkable ? `${a.status} ${a.updated}` : (NOT_YET[a.status] ?? a.status);
 
     if (a.kind === "ad" && a.ad?.placements) {

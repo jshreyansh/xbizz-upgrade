@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { DropZone } from "@/components/patterns/drop-zone";
 import { PickChip, PickEmpty, PickList, PickRow, PickSearch } from "@/components/patterns/pick-list";
-import { CDC_DISEASES, DISEASE_THERAPY_AREAS, diseaseArea } from "@/features/workspace/ad-options";
+import { CDC_DISEASES, DISEASE_THERAPY_AREAS, areaOfDisease, cdcDisease, diseaseArea } from "@/features/workspace/ad-options";
 import { THERAPY_SECTIONS, useTherapyLibraryStore, type TherapyOrigin } from "@/features/therapy-library/therapy-library-store";
 import { TherapyAreaMark } from "@/features/therapy-library/therapy-area-mark";
 
@@ -30,19 +30,25 @@ const BRIEF_STARTS = [
  * is ready to read and use there when done.
  */
 export function NewTherapyDossierModal({
-  open, onClose, onAdded, areaId: fixedArea,
+  open, onClose, onAdded, areaId: fixedArea, diseaseId,
 }: {
   open: boolean;
   onClose: () => void;
   onAdded: (areaId: string, dossierId: string) => void;
   /** Opened from an area's own page: the list starts filtered to it. */
   areaId?: string;
+  /** Opened from a disease with no dossier yet: it starts picked. */
+  diseaseId?: string;
 }) {
   const dossiers = useTherapyLibraryStore((s) => s.dossiers);
   const addDossier = useTherapyLibraryStore((s) => s.addDossier);
   const [areaFilter, setAreaFilter] = useState(fixedArea ?? "");
   const [query, setQuery] = useState("");
-  const [picked, setPicked] = useState<{ id: string; label: string; areaId: string }>();
+  const [picked, setPicked] = useState<{ id: string; label: string; areaId: string } | undefined>(() => {
+    const d = diseaseId ? cdcDisease(diseaseId) : undefined;
+    const a = diseaseId ? areaOfDisease(diseaseId) : undefined;
+    return d && a ? { id: d.id, label: d.label, areaId: a.id } : undefined;
+  });
   const [origin, setOrigin] = useState<TherapyOrigin>("swishx");
   const [brief, setBrief] = useState("");
   const [materials, setMaterials] = useState<string[]>([]);

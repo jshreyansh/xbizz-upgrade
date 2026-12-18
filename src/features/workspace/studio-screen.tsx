@@ -1,5 +1,6 @@
 "use client";
 
+import { CloneButton, statusFromReview } from "@/features/workspace/clone-project";
 import { useMyName } from "@/features/settings/settings-store";
 import {
   AlertCircle,
@@ -75,6 +76,7 @@ import {
 import { InspectorTabButton, InspectorTabStrip, ReadOnlyChatNote } from "@/components/patterns/inspector-tabs";
 import { Modal } from "@/components/ui/modal";
 import { ChapterScrubber } from "@/features/workspace/chapter-scrubber";
+import { FilmPreview } from "@/features/workspace/film-preview";
 import { VersionChip, buildVersions } from "@/features/workspace/version-trail";
 import { stamp, VersionHistoryButton, VIDEO_SESSIONS } from "@/features/workspace/version-history";
 import { RenderStartedModal } from "@/features/workspace/render-started-modal";
@@ -260,10 +262,12 @@ export function StudioScreen() {
      or returning to it — lands on the editor with Preview and Publish open
      and frozen, not on the storyboard. */
   const openedForMlr = useWorkspaceStore.getState().studioEntry === "mlr-review";
+  /* A clone's Skip to Editor: the original's film, built, in the editor. */
+  const openedFromClone = useWorkspaceStore.getState().studioEntry === "clone";
   /* Either way it was fully rendered before it was reviewed, so Edit opens it built. */
-  const restored = openedForMlr || openedForReview;
+  const restored = openedForMlr || openedForReview || openedFromClone;
   const [studioMode, setStudioMode] = useState<"scenes" | "opening-editor" | "editor" | "generating" | "review">(
-    openedForReview ? "review" : openedForMlr ? "editor" : "scenes"
+    openedForReview ? "review" : openedForMlr || openedFromClone ? "editor" : "scenes"
   );
   const [activeTab, setActiveTab] = useState<"assistant" | "comments" | "evidence">(
     openedForReview ? "comments" : "assistant"
@@ -1863,57 +1867,16 @@ export function StudioScreen() {
 
   /* The whole film, as Preview and Publish shows it; Version history shows a version the same way. */
   const renderFilmPreview = (frozen: boolean) => (
-    /* The whole film, from the composition engine the published
-       review plays, with its chapters to step through. */
-    <div className="flex h-full items-center justify-center p-4">
-      <div
-        className={cn(
-          "relative flex w-full flex-col justify-between overflow-hidden rounded-card bg-black shadow-on-dark ring-1 ring-white/10",
-          /* Portrait fills the height and takes its width from it;
-             sized by its contents it shrank to a thumbnail. */
-          isPortrait ? "aspect-[9/16] h-full w-auto max-w-full" : "aspect-video"
-        )}
-      >
-        <div className="absolute inset-0">
-          <MasterVideoSequenceComposition
-            sceneList={sceneList}
-            activeScene={activeMasterChapter}
-            brandName={brandName}
-            isPlaying={masterPlaying && !frozen}
-            sceneTime={Math.max(0, masterCurrentTime - (activeMasterChapter?.start ?? 0))}
-          />
-        </div>
-        <div className="relative z-[40] flex items-center justify-between gap-3 bg-gradient-to-b from-black/80 to-transparent p-3 text-label text-white">
-          <span className="min-w-0 truncate font-extrabold">
-            {activeMasterChapter?.number}. {activeMasterChapter?.title}
-          </span>
-          <span className="shrink-0 font-semibold text-white/70">
-            Chapter {activeMasterChapter?.number} of {chapters.length}
-          </span>
-        </div>
-        <div className="relative z-[40] space-y-2.5 bg-gradient-to-t from-black/95 via-black/75 to-transparent p-3 pt-8 text-white">
-          <ChapterScrubber
-            chapters={chapters}
-            currentTime={masterCurrentTime}
-            totalDuration={totalDurationSeconds}
-            onSeek={setMasterCurrentTime}
-          />
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMasterPlaying(!masterPlaying)}
-              className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-brand text-white shadow-md transition-transform hover:bg-brand-deep active:scale-95"
-              aria-label={masterPlaying ? "Pause" : "Play"}
-            >
-              {masterPlaying ? <Pause className="size-4 fill-current" /> : <Play className="ml-0.5 size-4 fill-current" />}
-            </button>
-            <span className="font-mono text-label font-bold tabular-nums text-white/90">
-              0:{Math.floor(masterCurrentTime).toString().padStart(2, "0")} / 0:{totalDurationSeconds}
-            </span>
-          </div>
-        </div>
-      </div>
-    </div>
+    <FilmPreview
+      sceneList={sceneList}
+      brandName={brandName}
+      portrait={isPortrait}
+      playing={masterPlaying}
+      onPlayingChange={setMasterPlaying}
+      time={masterCurrentTime}
+      onSeek={setMasterCurrentTime}
+      frozen={frozen}
+    />
   );
 
   return (
@@ -1951,6 +1914,7 @@ export function StudioScreen() {
             {/* Rename, sharing and the dev tools belong to the flow, not the published preview. */}
             {!isReview && <ProjectMenu
               kind="video"
+              cloneable={isEditor}
               fallback={`${brandName} HCP launch`}
               dev={(close) => (
                 <DevShapeMenuItems
@@ -2027,6 +1991,7 @@ export function StudioScreen() {
                 Edit
               </Button>
             )}
+            {isReview && assetReview.canEdit && <CloneButton status={statusFromReview(assetReview.item?.status)} />}
             {/* Without Create there's nothing to share from here: hidden, not greyed out. */}
             {isReview && assetReview.canEdit && (
               <Button

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import type { LibraryAsset } from "@/features/content-library/content-library-data";
+import { stepsFor, type LibraryAsset } from "@/features/content-library/content-library-data";
 import { demoScenarios } from "@/features/workspace/demo-scenarios";
 import { useWorkspaceStore } from "@/features/workspace/workspace-store";
 import { useEmailStore } from "@/features/workspace/email-store";
@@ -18,59 +18,74 @@ import { useEmailStore } from "@/features/workspace/email-store";
  * the assets that cite it, and two shelves that open the same asset by two
  * different routes would eventually open two different things.
  */
+/**
+ * Loads a library asset's project into the store: its brief and settings,
+ * rebuilt from the scenario, campaign or email it was made with. Shared by
+ * opening it and by cloning it.
+ */
+export function loadLibraryAsset(asset: LibraryAsset) {
+  const w = useWorkspaceStore.getState();
+  const scenario = demoScenarios.find((s) => s.id === asset.scenarioId);
+  if (scenario) {
+    w.setBrief(scenario.inputs.brief);
+    w.setAudience(scenario.inputs.audience);
+    w.setMarket(scenario.inputs.market);
+    w.setIntendedUse(scenario.inputs.intendedUse);
+    w.setSelectedSourceIds(scenario.inputs.selectedSourceIds);
+    w.setDemoScenarioId(scenario.id);
+  }
+  /* An ad campaign is rebuilt from its own settings: the placements make the ads. */
+  if (asset.ad) {
+    w.setAudience(asset.ad.audience);
+    w.setAdKind(asset.ad.kind);
+    w.setAdType(asset.ad.type);
+    w.setAdPlacements(asset.ad.placements);
+    w.setAdFormats(asset.ad.formats ?? {});
+    w.setAdSubject(asset.ad.subject);
+    w.setAdCampaign(null);
+  }
+  /* An email is rebuilt from who it is for, who sends it and why, on its brand's dossier. */
+  if (asset.email) {
+    const { dossierId, ...about } = asset.email;
+    w.setSourcePayload({ dossierId });
+    useEmailStore.getState().start({ ...about, startPiece: null, attached: [], media: [] });
+  }
+  w.setProjectName(asset.title);
+  w.setAssetType(asset.kind);
+  w.setLibraryAssetId(asset.id);
+  /* Opening something is not cloning it. */
+  w.setClonedFrom(null);
+}
+
 export function useOpenPublishedAsset(): (asset: LibraryAsset) => void {
   const router = useRouter();
-  const setAssetType = useWorkspaceStore((s) => s.setAssetType);
-  const setDemoScenarioId = useWorkspaceStore((s) => s.setDemoScenarioId);
-  const setStudioEntry = useWorkspaceStore((s) => s.setStudioEntry);
-  const setView = useWorkspaceStore((s) => s.setView);
-  const setVideoSubStage = useWorkspaceStore((s) => s.setVideoSubStage);
-  const setBrief = useWorkspaceStore((s) => s.setBrief);
-  const setAudience = useWorkspaceStore((s) => s.setAudience);
-  const setMarket = useWorkspaceStore((s) => s.setMarket);
-  const setIntendedUse = useWorkspaceStore((s) => s.setIntendedUse);
-  const setSelectedSourceIds = useWorkspaceStore((s) => s.setSelectedSourceIds);
-  const setProjectName = useWorkspaceStore((s) => s.setProjectName);
-  const setAdKind = useWorkspaceStore((s) => s.setAdKind);
-  const setAdType = useWorkspaceStore((s) => s.setAdType);
-  const setAdPlacements = useWorkspaceStore((s) => s.setAdPlacements);
-  const setAdFormats = useWorkspaceStore((s) => s.setAdFormats);
-  const setAdSubject = useWorkspaceStore((s) => s.setAdSubject);
-  const setAdCampaign = useWorkspaceStore((s) => s.setAdCampaign);
-  const setSourcePayload = useWorkspaceStore((s) => s.setSourcePayload);
-  const setEmailAbout = useEmailStore((s) => s.start);
 
   return (asset: LibraryAsset) => {
-    const scenario = demoScenarios.find((s) => s.id === asset.scenarioId);
-    if (scenario) {
-      setBrief(scenario.inputs.brief);
-      setAudience(scenario.inputs.audience);
-      setMarket(scenario.inputs.market);
-      setIntendedUse(scenario.inputs.intendedUse);
-      setSelectedSourceIds(scenario.inputs.selectedSourceIds);
-      setDemoScenarioId(scenario.id);
+    loadLibraryAsset(asset);
+    const w = useWorkspaceStore.getState();
+    /* A draft still being made opens where it stopped: the brief, the plan
+       steps, or the editor. A finished draft opens in its editor; anything in
+       review, approved or archived on its shared review. */
+    const step = asset.step ? stepsFor(asset.kind)[asset.step - 1] : undefined;
+    if (asset.status === "Draft") {
+      w.setStudioEntry("create");
+      if (step === "Brief") {
+        w.setView("create");
+        w.setVideoSubStage("source-select");
+      } else if (step && !/editor|review/i.test(step)) {
+        w.setBriefFromScenario(true);
+        w.setPlanPhase("plan");
+        w.setView("directions");
+        w.setVideoSubStage("directions");
+      } else {
+        w.setVideoSubStage("studio");
+        w.setView("studio");
+      }
+    } else {
+      w.setStudioEntry("review");
+      w.setVideoSubStage("studio");
+      w.setView("studio");
     }
-    /* An ad campaign is rebuilt from its own settings: the placements make the ads. */
-    if (asset.ad) {
-      setAudience(asset.ad.audience);
-      setAdKind(asset.ad.kind);
-      setAdType(asset.ad.type);
-      setAdPlacements(asset.ad.placements);
-      setAdFormats(asset.ad.formats ?? {});
-      setAdSubject(asset.ad.subject);
-      setAdCampaign(null);
-    }
-    /* An email is rebuilt from who it is for, who sends it and why, on its brand's dossier. */
-    if (asset.email) {
-      const { dossierId, ...about } = asset.email;
-      setSourcePayload({ dossierId });
-      setEmailAbout({ ...about, startPiece: null, attached: [], media: [] });
-    }
-    setProjectName(asset.title);
-    setAssetType(asset.kind);
-    setStudioEntry("review");
-    setVideoSubStage("studio");
-    setView("studio");
     router.push("/create");
   };
 }

@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import type { AssetComment } from "@/features/workspace/asset-comments";
 
 import { Portal } from "@/components/ui/portal";
+import { ClonedFromEntry } from "@/features/workspace/clone-project";
 
 /**
  * Which version this is, and what the ones before it settled.
@@ -211,6 +212,8 @@ function VersionTrailModal({
             </li>
           ))}
         </ol>
+        {/* A clone's history starts at its original. */}
+        <ClonedFromEntry className="mx-3 mb-3" />
 
         <footer className="border-t border-hair px-4 py-2.5 text-caption text-ink-4">
           A published version is the record a reviewer approved. It is read here, not reopened.

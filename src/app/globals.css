@@ -959,3 +959,159 @@ button.rounded-full {
 @media (prefers-reduced-motion: reduce) {
   .stage-in, .auth-word, .auth-rise, .auth-drop, .auth-sheen, .auth-drift, .auth-hop, .auth-pop, .auth-shine, .auth-twinkle { animation: none; }
 }
+
+/* ─── Library list pages (All Content, Product Library, Disease Library) ───
+   Ported from the platform (contentiq) so the prototype's list pages match it:
+   the segmented filter rows, the sticky toolbar and the tile art. Hexes here
+   are the platform's own values for the kind marks and the segment well. */
+:root {
+  --kind-video: #2a4db8;
+  --kind-docs: #6a45b8;
+  --kind-ads: #14677a;
+  --kind-email: #a1440f;
+  --seg-mark-video: #6a45d0;
+  --seg-mark-docs: #2563eb;
+  --seg-mark-ads: #0d857a;
+  --seg-mark-email: #b4471c;
+  --ink-soft: color-mix(in srgb, var(--ink-3) 70%, var(--ink));
+}
+
+.seg-row { container: seg-row / inline-size; }
+.seg {
+  --seg-face: #fff;
+  --seg-hover: #f3f1ed;
+  --seg-soft: 0 1px 4px #0a0d1417;
+  --seg-well: #e9e6e0;
+  --seg-well-hover: #0a0d140d;
+  --seg-count: #f0eeea;
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.008em;
+}
+.seg[data-look="well"] { gap: 0; padding: 3px; border-radius: 99px; background: var(--seg-well); }
+.seg-key {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 13px 0 10px;
+  border-radius: 99px;
+  white-space: nowrap;
+  color: inherit;
+  cursor: pointer;
+  transition: transform .28s var(--ease-spring), box-shadow .2s, background .2s, color .2s;
+}
+.seg-key[data-bare] { padding: 0 15px; }
+.seg-key:focus { outline: 0; }
+.seg-key:focus-visible { outline: 2px solid var(--brand-deep); outline-offset: 3px; }
+.seg-key:active { transform: scale(.955); transition-duration: 80ms; }
+.seg[data-look="pills"] .seg-key { background: var(--seg-face); box-shadow: var(--seg-soft); }
+.seg[data-look="pills"] .seg-key:not([data-on]):hover { background: var(--seg-hover); }
+.seg[data-look="pills"] .seg-key[data-on] { background: var(--brand); color: #fff; box-shadow: none; }
+.seg[data-look="pills"] .seg-key[data-on] .seg-icon { color: #fff; }
+.seg[data-look="well"] .seg-key { height: 30px; }
+.seg[data-look="well"] .seg-key:focus-visible { outline-offset: 1px; }
+.seg[data-look="well"] .seg-key:not([data-on], [data-icon-only]):hover { background: var(--seg-well-hover); }
+.seg[data-look="well"] .seg-key[data-on] { background: var(--seg-face); box-shadow: var(--seg-soft); }
+.seg-key[data-icon-only] { width: 34px; padding: 0; justify-content: center; color: var(--ink-3); }
+.seg-key[data-icon-only]:hover, .seg-key[data-icon-only][data-on] { color: var(--ink); }
+.seg-icon { display: grid; flex: 0 0 auto; place-items: center; }
+.seg-icon svg { display: block; transition: transform .3s var(--ease-spring); }
+.seg-key:hover .seg-icon svg { transform: scale(1.1); }
+.seg-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 18px;
+  margin-right: -4px;
+  padding: 0 5.5px;
+  border-radius: 99px;
+  background: var(--seg-well-hover);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.seg-key[data-on] .seg-count { background: var(--seg-count); color: var(--ink); }
+.seg-clear {
+  display: grid;
+  place-items: center;
+  width: 0;
+  height: 18px;
+  margin-left: -7px;
+  overflow: hidden;
+  opacity: 0;
+  transition: width .24s var(--ease-swish), margin .24s var(--ease-swish), opacity .2s;
+}
+.seg-key[data-on] .seg-clear { width: 14px; margin-left: 1px; margin-right: -2px; opacity: 1; }
+@container seg-row (max-width: 825px) {
+  .seg-key[data-compact]:not([data-on]) { width: 36px; padding: 0; justify-content: center; }
+  .seg-key[data-compact]:not([data-on]) .seg-label { display: none; }
+}
+@container seg-row (max-width: 479px) {
+  .seg[data-look="well"] .seg-count { display: none; }
+}
+
+/* The toolbar sticks under the top bar, fading into the page below it. */
+@media (min-width: 40rem) {
+  .library-row[data-stuck="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 100% 0 auto;
+    height: 18px;
+    background: linear-gradient(var(--canvas), transparent);
+    pointer-events: none;
+  }
+}
+
+/* Tile art. A product's gradient tint and monogram; a disease's wash and disc;
+   a content kind's mark on two stacked tiles when there is no cover. */
+:is(.library-flag, .library-art)[data-kind="video"] { --kind: var(--kind-video); }
+:is(.library-flag, .library-art)[data-kind="docs"] { --kind: var(--kind-docs); }
+:is(.library-flag, .library-art)[data-kind="ads"] { --kind: var(--kind-ads); }
+:is(.library-flag, .library-art)[data-kind="approved-email"] { --kind: var(--kind-email); }
+.library-tint {
+  background:
+    radial-gradient(90% 120% at 100% 0%, #ffffff6b, transparent 70%),
+    linear-gradient(150deg, color-mix(in srgb, var(--tint-b) 34%, var(--surface)), color-mix(in srgb, var(--tint-b) 30%, var(--surface)) 45%, color-mix(in srgb, var(--tint-c) 32%, var(--surface)));
+}
+.library-tint-ink { color: color-mix(in srgb, var(--tint-a) 46%, transparent); }
+.library-wash {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tint-a) 72%, #fff), color-mix(in srgb, var(--tint-b) 68%, #fff));
+  color: var(--tint-c);
+}
+.library-wash-disc { background: rgba(255,255,255,.72); box-shadow: 0 0 0 1px rgba(255,255,255,.5); }
+.library-art {
+  --art: var(--kind);
+  --art-from: color-mix(in srgb, var(--art) 7%, #fff);
+  --art-to: color-mix(in srgb, var(--art) 17%, #fff);
+  --art-tile: #fff;
+  --art-back: color-mix(in srgb, var(--art) 26%, #fff);
+  --art-shadow: color-mix(in srgb, var(--art) 42%, transparent);
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color: var(--kind);
+  background: linear-gradient(160deg, var(--art-from), var(--art-to));
+}
+.library-art[data-kind="ads"] { --art: #1d8ba5; }
+.library-art-tile { position: relative; isolation: isolate; display: grid; place-items: center; aspect-ratio: 1; height: 64cqh; }
+.library-art-tile::before, .library-art-tile::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 30%; }
+.library-art-tile::before { background: var(--art-back); transform: translate(9%, -3%) rotate(12deg); }
+.library-art-tile::after { background: var(--art-tile); box-shadow: 0 7cqh 13cqh -7cqh var(--art-shadow); }
+.library-art-tile svg { width: 54%; height: 54%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .seg-key, .seg-icon svg, .seg-clear { transition: none; }
+  .seg-key:active, .seg-key:hover .seg-icon svg { transform: none; }
+}

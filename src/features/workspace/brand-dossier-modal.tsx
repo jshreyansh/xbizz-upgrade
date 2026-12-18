@@ -657,6 +657,8 @@ export function BrandDossierModal({ open, onClose, onSelectDossier }: BrandDossi
     // A fresh project walks the flow, whatever the last thing opened was — the
     // Content Library sets this to "review" and nothing else would clear it.
     useWorkspaceStore.getState().setStudioEntry("create");
+    /* Nor is it a clone of whatever was open before. */
+    useWorkspaceStore.setState({ clonedFrom: null, libraryAssetId: null, cloneJump: false });
     setSourceType("dossier");
     if (isAd && adSubjectKind !== "drug") {
       /* A device or a disease grounds the campaign in its own record. */

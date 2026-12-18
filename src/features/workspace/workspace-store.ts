@@ -9,7 +9,23 @@ import type { AdFormatChoice, AdKind, BannerChoice, AdPlacement, AdType } from "
 export type CreationMode = "magic-reel" | "magic-avatar" | "magic-chart" | "scratch";
 export type SourceSelectionType = "dossier" | "url" | "text";
 export type VideoSubStage = "mode-select" | "source-select" | "intake" | "directions" | "studio";
-export type StudioEntry = "create" | "review" | "mlr-review";
+/** "clone" is Skip to Editor on a cloned project: the studio opens straight on its editor. */
+export type StudioEntry = "create" | "review" | "mlr-review" | "clone";
+
+/** What a cloned project was cloned from, for the prompt screen's chip and its preview. */
+export interface ClonedFrom {
+  title: string;
+  kind: AssetType;
+  /** The original's status when it was cloned: Draft, In review, Approved or Archived. */
+  status: "Draft" | "In review" | "Approved" | "Archived";
+  /** The Content Library row, when there is one, for its preview. */
+  libraryId?: string;
+  /** The brand (dossier or ad subject) it was made for: changing it sends the clone through the whole flow. */
+  brandKey: string;
+  brandName: string;
+  audience?: string;
+  updated?: string;
+}
 /** The plan screen's three states — see planPhase. */
 export type PlanPhase = "research" | "intake" | "plan";
 /** Which half of the creative plan screen is showing — its own step in the
@@ -107,6 +123,12 @@ interface WorkspaceState {
    * shared review rather than walking the whole wizard to reach it.
    */
   studioEntry: StudioEntry;
+  /** Set while a project is a clone; cleared when a new project starts. */
+  clonedFrom: ClonedFrom | null;
+  /** The Content Library row the open project was loaded from, if any. */
+  libraryAssetId: string | null;
+  /** A clone's short prompt skips ahead: the plan screens open on their last step before the editor. Read once by them. */
+  cloneJump: boolean;
   creativeStep: CreativeStep;
   directionId: string;
   selectedSceneId: string;
@@ -238,6 +260,9 @@ interface WorkspaceState {
   setLogoMark: (patch: Partial<LogoMark>) => void;
   setVideoCaptions: (style: CaptionStyle) => void;
   setStudioEntry: (entry: StudioEntry) => void;
+  setClonedFrom: (from: ClonedFrom | null) => void;
+  setLibraryAssetId: (id: string | null) => void;
+  setCloneJump: (jump: boolean) => void;
   setCreativeStep: (step: CreativeStep) => void;
   setInfographicActivePage: (page: number) => void;
   setDocumentType: (documentType: DocumentType) => void;
@@ -290,6 +315,9 @@ const initialState = {
   selectedSourceIds: [],
   demoScenarioId: "hcp-launch",
   studioEntry: "create" as StudioEntry,
+  clonedFrom: null as ClonedFrom | null,
+  libraryAssetId: null as string | null,
+  cloneJump: false,
   creativeStep: "brief" as CreativeStep,
   directionId: creativeDirections[0].id,
   selectedSceneId: "scene-3",
@@ -391,6 +419,9 @@ export const useWorkspaceStore = create<WorkspaceState>((set) => ({
   setSelectedSourceIds: (selectedSourceIds) => set({ selectedSourceIds }),
   setDemoScenarioId: (demoScenarioId) => set({ demoScenarioId }),
   setStudioEntry: (studioEntry) => set({ studioEntry }),
+  setClonedFrom: (clonedFrom) => set({ clonedFrom }),
+  setLibraryAssetId: (libraryAssetId) => set({ libraryAssetId }),
+  setCloneJump: (cloneJump) => set({ cloneJump }),
   setCreativeStep: (creativeStep) => set({ creativeStep }),
   setDirectionId: (directionId) => set({ directionId }),
   setSelectedSceneId: (selectedSceneId) => set({ selectedSceneId }),
